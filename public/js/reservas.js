@@ -1088,6 +1088,8 @@ async function enviar(evento) {
     $('#rv-whatsapp').href =
       mensajeWhatsapp(respuesta.id, datos);
 
+    mostrarPagoOnline(respuesta.id, respuesta.pago_online);
+
     irAPaso(6);
 
   } catch (error) {
@@ -1112,6 +1114,67 @@ async function enviar(evento) {
   } finally {
     boton.disabled = false;
     boton.textContent = 'Enviar solicitud';
+  }
+}
+
+
+// --------------------------------------------------
+// PAGO ONLINE DE LA SEÑA
+// --------------------------------------------------
+
+// Si el salón tiene Mercado Pago, la pantalla final ofrece pagar la seña y confirmar al instante.
+// Al tocar el botón, el servidor guarda el horario por un rato, crea la reserva y devuelve el link.
+let pagoPendiente = null;
+
+function mostrarPagoOnline(solicitudId, pago) {
+  const bloque = $('#rv-pago-online');
+  const error = $('#rv-pago-error');
+
+  error.hidden = true;
+  pagoPendiente = pago ? { solicitudId, token: pago.token } : null;
+  bloque.hidden = !pago;
+
+  if (!pago) {
+    $('#rv-final-texto').innerHTML =
+      'Nuestro equipo de ventas te va a contactar para confirmar el presupuesto y pasarte los datos de la seña. ' +
+      '<strong>La fecha queda reservada cuando se registra la seña.</strong>';
+    return;
+  }
+
+  $('#rv-pago-monto').textContent = pesos(pago.sena_requerida);
+  $('#rv-pago-minutos').textContent = pago.minutos;
+  $('#rv-pagar').disabled = false;
+  $('#rv-final-texto').textContent =
+    'Si preferís pagar de otra forma (transferencia o efectivo), nuestro equipo de ventas te contacta para coordinar la seña.';
+}
+
+async function pagarOnline() {
+  if (!pagoPendiente) return;
+
+  const boton = $('#rv-pagar');
+  const error = $('#rv-pago-error');
+
+  boton.disabled = true;
+  boton.textContent = 'Guardando tu horario...';
+  error.hidden = true;
+
+  try {
+    const pago = await pedir(`/solicitudes/${pagoPendiente.solicitudId}/pago`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: pagoPendiente.token })
+    });
+
+    boton.textContent = 'Abriendo Mercado Pago...';
+    window.location.href = pago.url;
+
+  } catch (problema) {
+    error.textContent = problema.message;
+    error.hidden = false;
+    boton.textContent = 'Pagar la seña con Mercado Pago';
+
+    // Si el horario ya no está o la solicitud ya se gestionó, no tiene sentido reintentar
+    boton.disabled = [404, 409].includes(problema.estado);
   }
 }
 
@@ -1420,7 +1483,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Reiniciar una solicitud.
 
+  $('#rv-pagar').addEventListener('click', pagarOnline);
+
   $('#rv-otra').addEventListener('click', () => {
+    mostrarPagoOnline(null, null);
+
     eleccion.ninos = 30;
     eleccion.adultos = 0;
 

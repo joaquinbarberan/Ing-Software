@@ -886,6 +886,35 @@ footer h3 {
 .rv-final { text-align: center; }
 .rv-final .rv-resumen { text-align: left; }
 
+/* Pago online de la seña */
+.rv-pago-online {
+    margin: 18px 0 14px;
+    padding: 18px 16px;
+    border: 2px solid #009ee3;
+    border-radius: 14px;
+    background: #f2faff;
+}
+.rv-pago-titulo { font-weight: 800; font-size: 1.15rem; margin: 0 0 6px; }
+.rv-boton-mp {
+    display: inline-block;
+    width: 100%;
+    max-width: 360px;
+    min-height: 48px;
+    margin: 8px 0 4px;
+    padding: 12px 20px;
+    border: 0;
+    border-radius: 10px;
+    background: #00699e; /* azul Mercado Pago oscurecido: contraste 6,1:1 con texto blanco */
+    color: #fff;
+    font: inherit;
+    font-weight: bold;
+    cursor: pointer;
+}
+.rv-boton-mp:hover:not(:disabled) { background: #00577f; }
+.rv-boton-mp:disabled { background: #8aa9b8; cursor: wait; }
+.rv-pago-nota { font-size: 0.85rem; color: var(--rv-texto-suave); margin: 4px 0 0; }
+.rv-pago-error { color: #a3282d; font-weight: bold; margin: 6px 0 0; }
+
 .rv-tilde {
     width: 64px;
     height: 64px;

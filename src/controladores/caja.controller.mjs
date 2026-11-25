@@ -2,11 +2,13 @@ import { enTransaccion } from '../conexion.bd.mjs';
 import reservaModelo from '../modelos/reservas.model.mjs';
 import eventoModelo from '../modelos/eventos.model.mjs';
 import cajaModelo from '../modelos/caja.model.mjs';
+import solicitudModelo from '../modelos/solicitudes.model.mjs';
 import { detalleReserva } from './agenda.controller.mjs';
+import { enviarConfirmacion } from '../utilidades/correo.mjs';
 import { ErrorNegocio, manejar, entero, importe, hoy, REGEX_FECHA } from '../utilidades/errores.mjs';
 import { calcularLiquidacion, redondear } from '../utilidades/calculos.mjs';
 import {
-  mercadoPagoConfigurado, crearLinkDePago, obtenerPago, buscarPagosDeReserva, reservaDeReferencia, firmaValida
+  mercadoPagoConfigurado, crearLinkDePago, obtenerPago, buscarPagosDeReserva, reservaDeReferencia, firmaValida, venceDeLaSena
 } from '../utilidades/mercadopago.mjs';
 
 // Controlador del módulo M4 — Caja y Cobros
@@ -28,16 +30,44 @@ async function cuentaActual(reserva, bd) {
 }
 
 // RN02 / transición registrarSeña(): Preseñada -> Confirmada cuando lo pagado cubre la seña requerida.
-// Devuelve el mensaje para el usuario (o null si la reserva no estaba preseñada).
+// Devuelve { mensaje, confirmada, pagado } (mensaje null si la reserva no estaba preseñada).
 async function confirmarSiCubreSena(reserva, pagadoAntes, monto, usuarioId, bd) {
-  if (reserva.estado !== 'presenada') return null;
   const pagado = redondear(pagadoAntes + monto);
+  if (reserva.estado !== 'presenada') return { mensaje: null, confirmada: false, pagado };
   if (pagado + 0.01 >= Number(reserva.sena_requerida)) {
     await reservaModelo.cambiarEstado(reserva.id, 'confirmada', bd);
     await reservaModelo.registrarHistorial(reserva.id, usuarioId, 'confirmacion', 'Seña cubierta. La reserva pasó a Confirmada.', bd);
-    return 'Seña registrada. La reserva quedó Confirmada.';
+    return { mensaje: 'Seña registrada. La reserva quedó Confirmada.', confirmada: true, pagado };
   }
-  return `Pago registrado. Falta ${formatoPesos(Number(reserva.sena_requerida) - pagado)} para cubrir la seña y confirmar la reserva.`;
+  return {
+    mensaje: `Pago registrado. Falta ${formatoPesos(Number(reserva.sena_requerida) - pagado)} para cubrir la seña y confirmar la reserva.`,
+    confirmada: false, pagado
+  };
+}
+
+// Avisa al cliente (con copia al salón) que la reserva quedó confirmada. Nunca frena el cobro.
+async function avisarConfirmacion(reservaId, pagado) {
+  const reserva = await reservaModelo.obtenerPorId(reservaId);
+  const resultado = await enviarConfirmacion(reserva, pagado);
+  if (resultado.destinatario || resultado.copia) {
+    await reservaModelo.registrarHistorial(reservaId, null, 'correo', resultado.enviado
+      ? `Aviso de reserva confirmada enviado a ${resultado.destinatario}.`
+      : `No se envió el aviso de reserva confirmada. ${resultado.motivo}`);
+  }
+}
+
+// Un pago que llega después de que venció el plazo de una reserva tomada desde la web
+// (por ejemplo, una tarjeta que quedó en revisión): si el horario sigue libre, la reserva se reactiva.
+async function reactivarSiSigueLibre(reserva, bd) {
+  if (reserva.estado !== 'expirada' || !reserva.vence_en) return false;
+  await reservaModelo.bloquearSalaFecha(reserva.sala_id, reserva.fecha, bd);
+  const ocupadas = await reservaModelo.buscarSuperpuestas(reserva.sala_id, reserva.fecha, reserva.hora_inicio, reserva.hora_fin, reserva.id, bd);
+  if (ocupadas.length) return false;
+  await reservaModelo.cambiarEstado(reserva.id, 'presenada', bd);
+  await solicitudModelo.reconvertir(reserva.id, bd);
+  await reservaModelo.registrarHistorial(reserva.id, null, 'reactivacion',
+    'El pago llegó después del plazo, pero el horario seguía libre: la reserva se reactivó.', bd);
+  return true;
 }
 
 async function bloquearReserva(id, bd) {
@@ -53,11 +83,13 @@ export async function registrarPagoMercadoPago(pagoMp) {
   const monto = redondear(Number(pagoMp.transaction_amount));
   if (!(monto > 0)) return { registrado: false, motivo: 'El pago no tiene un monto válido.' };
 
-  return enTransaccion(async (bd) => {
+  const resultado = await enTransaccion(async (bd) => {
     // Bloquea la reserva: si llegan dos pagos a la vez, el segundo espera y ve el total actualizado
     await bloquearReserva(reservaId, bd);
     const reserva = await reservaModelo.obtenerPorId(reservaId, bd);
     if (!reserva) return { registrado: false, motivo: 'La reserva no existe.' };
+
+    if (await reactivarSiSigueLibre(reserva, bd)) reserva.estado = 'presenada';
 
     const { cuenta } = await cuentaActual(reserva, bd);
     // El dinero ya entró: se registra siempre. El tipo depende del estado de la reserva.
@@ -77,9 +109,11 @@ export async function registrarPagoMercadoPago(pagoMp) {
       await reservaModelo.registrarHistorial(reservaId, null, 'aviso',
         `Entró un pago por Mercado Pago con la reserva ${reserva.estado}. Revisar si corresponde devolverlo.`, bd);
     }
-    const mensaje = await confirmarSiCubreSena(reserva, cuenta.total_pagado, monto, null, bd);
-    return { registrado: true, reserva_id: reservaId, pago_id: pago.id, mensaje: mensaje || 'Pago registrado.' };
+    const { mensaje, confirmada, pagado } = await confirmarSiCubreSena(reserva, cuenta.total_pagado, monto, null, bd);
+    return { registrado: true, reserva_id: reservaId, pago_id: pago.id, mensaje: mensaje || 'Pago registrado.', confirmada, pagado };
   });
+  if (resultado.confirmada) await avisarConfirmacion(resultado.reserva_id, resultado.pagado);
+  return resultado;
 }
 
 const cajaControlador = {
@@ -106,6 +140,7 @@ const cajaControlador = {
 
     let mensaje = 'Pago registrado.';
     let pagoId = null;
+    let confirmacion = null;
 
     await enTransaccion(async (bd) => {
       await bloquearReserva(id, bd);
@@ -134,8 +169,10 @@ const cajaControlador = {
       await reservaModelo.registrarHistorial(id, peticion.usuario.id, 'pago',
         `${tipo === 'sena' ? 'Seña' : tipo.charAt(0).toUpperCase() + tipo.slice(1)} de ${formatoPesos(monto)} (${medio.replace('_', ' ')})${comprobante ? ` · ${comprobante}` : ''}`, bd);
 
-      mensaje = await confirmarSiCubreSena(reserva, cuenta.total_pagado, monto, peticion.usuario.id, bd) || mensaje;
+      confirmacion = await confirmarSiCubreSena(reserva, cuenta.total_pagado, monto, peticion.usuario.id, bd);
+      mensaje = confirmacion.mensaje || mensaje;
     });
+    if (confirmacion?.confirmada) await avisarConfirmacion(id, confirmacion.pagado);
 
     respuesta.status(201).json({ mensaje, pago_id: pagoId, reserva: await detalleReserva(id) });
   }),
@@ -162,11 +199,11 @@ const cajaControlador = {
     const monto = esSena ? redondear(Number(reserva.sena_requerida) - cuenta.total_pagado) : cuenta.saldo;
     if (!(monto > 0)) throw new ErrorNegocio(409, esSena ? 'La seña ya está cubierta.' : 'La reserva no tiene saldo pendiente.');
 
-    const vence = esSena ? new Date(new Date(reserva.fecha_alta).getTime() + 72 * 3600 * 1000) : null;
+    const vence = esSena ? venceDeLaSena(reserva) : null;
     let link;
     try {
       link = await crearLinkDePago({
-        reservaId: id, monto, vence,
+        reservaId: id, monto, vence, soloPagoInmediato: esSena && Boolean(reserva.vence_en),
         concepto: `${esSena ? 'Seña' : 'Pago'} reserva N.º ${id} · Diverty Park · ${reserva.fecha}`
       });
     } catch (error) {

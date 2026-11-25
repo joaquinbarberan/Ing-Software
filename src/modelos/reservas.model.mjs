@@ -26,6 +26,7 @@ const SELECCION = `
     r.observaciones,
     r.motivo_cancelacion,
     r.fecha_alta,
+    r.vence_en,
     r.actualizado_en,
 
     s.nombre AS sala_nombre,
@@ -152,12 +153,14 @@ const reservaModelo = {
       importe_estimado,
       sena_requerida,
       observaciones,
-      creado_por
+      creado_por,
+      vence_en
     )
     VALUES (
       $1, $2, $3, $4, $5, $6,
       'presenada',
-      $7, $8, $9, $10, $11, $12, $13, $14
+      $7, $8, $9, $10, $11, $12, $13, $14,
+      CASE WHEN $15::int IS NULL THEN NULL ELSE NOW() + make_interval(mins => $15::int) END
     )
     RETURNING id
   `, [
@@ -174,7 +177,8 @@ const reservaModelo = {
     datos.importe_estimado,
     datos.sena_requerida,
     datos.observaciones || null,
-    datos.creado_por
+    datos.creado_por,
+    datos.vence_minutos ?? null
   ]);
 
   return resultado.rows[0].id;
@@ -202,15 +206,36 @@ const reservaModelo = {
     `, [motivo, id]);
   },
 
-  // Pasa a Expirada toda reserva Preseñada con más de 72 horas sin seña (RN03).
+  // Pasa a Expirada toda reserva Preseñada sin seña cuyo plazo venció (RN03): 72 horas desde el alta,
+  // o el plazo corto (vence_en) de las reservas tomadas desde la web para pagar la seña online.
   // Es la única transición del diagrama de estados que dispara el paso del tiempo.
   async expirarPresenadas(bd = conexion) {
     const resultado = await bd.query(`
       UPDATE reservas SET estado = 'expirada', actualizado_en = NOW()
-      WHERE estado = 'presenada' AND fecha_alta < NOW() - INTERVAL '72 hours'
-      RETURNING id
+      WHERE estado = 'presenada' AND COALESCE(vence_en, fecha_alta + INTERVAL '72 hours') < NOW()
+      RETURNING id, (vence_en IS NOT NULL) AS online
     `);
-    return resultado.rows.map(fila => fila.id);
+    return resultado.rows;
+  },
+
+  // Reserva web vigente (esperando el pago online) del mismo cliente para la misma franja
+  async buscarRetencionWeb({ dni, salaId, fecha, horaInicio }, bd = conexion) {
+    const resultado = await bd.query(`
+      SELECT r.id FROM reservas r JOIN clientes c ON c.id = r.cliente_id
+      WHERE c.dni = $1 AND r.sala_id = $2 AND r.fecha = $3 AND r.hora_inicio = $4
+        AND r.estado = 'presenada' AND r.vence_en > NOW()
+      LIMIT 1
+    `, [dni, salaId, fecha, horaInicio]);
+    return resultado.rows[0]?.id ?? null;
+  },
+
+  // Cuántos horarios tiene tomados un DNI desde la web esperando el pago (evita que alguien bloquee la agenda)
+  async contarRetencionesWeb(dni, bd = conexion) {
+    const resultado = await bd.query(`
+      SELECT COUNT(*)::int AS cantidad FROM reservas r JOIN clientes c ON c.id = r.cliente_id
+      WHERE c.dni = $1 AND r.estado = 'presenada' AND r.vence_en > NOW()
+    `, [dni]);
+    return resultado.rows[0].cantidad;
   },
 
   // Historial de un cliente (CU-06)

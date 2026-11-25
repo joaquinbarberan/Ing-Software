@@ -163,6 +163,10 @@ const sentencias = [
   `ALTER TABLE reservas
    ADD COLUMN IF NOT EXISTS precio_sala_aplicado NUMERIC(12,2)`,
 
+  // Reservas tomadas desde la web mientras el cliente paga la seña online: vencen antes que las 72 h
+  `ALTER TABLE reservas
+   ADD COLUMN IF NOT EXISTS vence_en TIMESTAMP`,
+
   `CREATE INDEX IF NOT EXISTS idx_reservas_sala_fecha ON reservas (sala_id, fecha)`,
   `CREATE INDEX IF NOT EXISTS idx_reservas_fecha ON reservas (fecha)`,
   

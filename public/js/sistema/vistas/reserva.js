@@ -14,7 +14,8 @@ const ACCIONES_HISTORIAL = {
   alta: 'Alta', modificacion: 'Modificación', cancelacion: 'Cancelación', expiracion: 'Expiración automática',
   confirmacion: 'Confirmación', pago: 'Pago', anulacion_pago: 'Anulación de pago', habilitacion: 'Evento habilitado',
   asistentes: 'Asistentes', consumo: 'Consumo', anulacion_consumo: 'Anulación de consumo', coordinador: 'Coordinadores',
-  insumos: 'Insumos', liquidacion: 'Liquidación', correo: 'Correo al cliente', comprobante_pdf: 'Comprobante PDF', link_mercadopago: 'Link de Mercado Pago', aviso: 'Aviso'
+  insumos: 'Insumos', liquidacion: 'Liquidación', correo: 'Correo al cliente', comprobante_pdf: 'Comprobante PDF', link_mercadopago: 'Link de Mercado Pago', aviso: 'Aviso',
+  solicitud_web: 'Reserva desde la web', reactivacion: 'Reactivación'
 };
 
 export default async function vistaReserva(contenedor, { partes, parametros }) {

@@ -146,6 +146,18 @@ Genera un archivo en `backups/` (se conservan las últimas 30). Si `pg_dump` no 
 
 Desde la ficha de la reserva, *Link de Mercado Pago* genera un link de pago por la seña (si la reserva está Preseñada) o por el saldo. El link se puede copiar o mandar por WhatsApp, y también va incluido en el correo de recordatorio. Cuando el cliente paga, Mercado Pago avisa al sistema (`POST /api/mercadopago/webhook`) y el pago se registra solo, con el número de operación. Si la seña queda cubierta, la reserva pasa a Confirmada. Si el aviso no llega, *Verificar pagos de Mercado Pago* consulta y registra los pagos aprobados que falten. Un mismo pago nunca se registra dos veces.
 
+### Reserva online desde la página web
+
+Con Mercado Pago activo, la pantalla final de *Reservá tu fiesta* ofrece **"Pagar la seña con Mercado Pago"**. El circuito es automático:
+
+1. Al tocar el botón (`POST /solicitudes/:id/pago`, protegido con un token firmado que sólo recibe quien envió la solicitud), el sistema crea la reserva Preseñada con el precio de la página y **guarda el horario durante 60 minutos** (`reservas.vence_en`). Nadie más puede pedir esa franja mientras tanto.
+2. El cliente paga en Mercado Pago. Se aceptan tarjeta y dinero en cuenta; Rapipago y Pago Fácil quedan afuera porque se acreditan días después.
+3. Cuando Mercado Pago aprueba el pago, la reserva pasa sola a **Confirmada**. El cliente recibe el mail **"¡Reserva confirmada!"** y el salón una copia.
+4. Si no paga en esos 60 minutos, la reserva expira, la fecha se libera y **la solicitud vuelve a Solicitudes pendientes** para que Ventas contacte al cliente.
+5. Si el pago se aprueba tarde (por ejemplo, una tarjeta en revisión) y el horario sigue libre, la reserva se reactiva y se confirma. Si ya se ocupó, el pago queda como ajuste con un aviso para devolverlo.
+
+Límites: hasta 2 horarios guardados a la vez por DNI. Si Mercado Pago no responde, no se toma ningún horario.
+
 Para activarlo, en Vercel:
 1. `MP_ACCESS_TOKEN`: el *Access Token* de producción de la cuenta de Mercado Pago del salón (*Tus integraciones → Credenciales*). Para probar sin cobrar de verdad, usar el de prueba.
 2. En Mercado Pago, en *Webhooks*, configurar la URL `https://diverty-park.vercel.app/api/mercadopago/webhook` con el evento *Pagos*, y copiar la clave secreta en `MP_WEBHOOK_SECRET`.

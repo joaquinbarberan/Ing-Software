@@ -128,6 +128,7 @@ app.get('/disponibilidad/mes', agendaControlador.calendarioPublico);
 app.get('/disponibilidad/dia', agendaControlador.horariosPublicos);
 // El cliente deja una SOLICITUD (no una reserva): Ventas la revisa y la convierte en reserva
 app.post('/solicitudes', solicitudControlador.crear);
+app.post('/solicitudes/:id/pago', solicitudControlador.pagarOnline); // Pago de la seña online
 
 
 // --- 7. MANEJO DE ERRORES GENERALES ---

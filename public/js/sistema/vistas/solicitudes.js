@@ -33,7 +33,7 @@ function tarjeta(s) {
         ? '<p class="solicitud-libre">El horario sigue libre.</p>'
         : `<p class="solicitud-ocupada">El horario ya se ocupó (${esc(s.ocupada_por)}). Ofrecele otro horario.</p>`;
   } else if (s.estado === 'convertida') {
-    estado = `<p>Convertida en la <a href="#/reservas/${s.reserva_id}">reserva N.º ${s.reserva_id}</a> por ${esc(s.atendida_por_usuario || '—')} el ${fechaHora(s.atendida_en)}.</p>`;
+    estado = `<p>Convertida en la <a href="#/reservas/${s.reserva_id}">reserva N.º ${s.reserva_id}</a> ${s.atendida_por_usuario ? `por ${esc(s.atendida_por_usuario)}` : 'desde la web, cuando el cliente fue a pagar la seña online'} el ${fechaHora(s.atendida_en)}.</p>`;
   } else {
     estado = `<p>Descartada por ${esc(s.atendida_por_usuario || '—')} el ${fechaHora(s.atendida_en)}. Motivo: <em>${esc(s.motivo_descarte || '')}</em></p>`;
   }

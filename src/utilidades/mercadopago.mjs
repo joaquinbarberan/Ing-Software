@@ -52,8 +52,16 @@ export function reservaDeReferencia(referencia) {
   return coincide ? Number(coincide[1]) : null;
 }
 
+// Hasta cuándo se puede pagar la seña: el plazo corto de las reservas tomadas desde la web,
+// o 72 horas desde el alta para las demás (RN03).
+export function venceDeLaSena(reserva) {
+  return reserva.vence_en ? new Date(reserva.vence_en) : new Date(new Date(reserva.fecha_alta).getTime() + 72 * 3600 * 1000);
+}
+
 // Crea el link de pago. Devuelve { id, url }.
-export async function crearLinkDePago({ reservaId, concepto, monto, vence }) {
+// soloPagoInmediato deja afuera los pagos en efectivo (Rapipago, Pago Fácil), que se acreditan
+// días después: no sirven cuando el horario está guardado por poco tiempo.
+export async function crearLinkDePago({ reservaId, concepto, monto, vence, soloPagoInmediato = false }) {
   const sitio = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
   const preferencia = await llamar('POST', '/checkout/preferences', {
     items: [{ id: referenciaDe(reservaId), title: concepto, quantity: 1, currency_id: 'ARS', unit_price: Number(monto) }],
@@ -66,7 +74,8 @@ export async function crearLinkDePago({ reservaId, concepto, monto, vence }) {
       auto_return: 'approved'
     }),
     // El link de la seña vence junto con la reserva preseñada (RN03)
-    ...(vence && { expires: true, expiration_date_to: vence.toISOString() })
+    ...(vence && { expires: true, expiration_date_to: vence.toISOString() }),
+    ...(soloPagoInmediato && { payment_methods: { excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }] } })
   });
   return { id: preferencia.id, url: preferencia.init_point };
 }

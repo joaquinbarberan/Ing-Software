@@ -11,7 +11,8 @@
     { "source": "/disponibilidad/:ruta*", "destination": "/api" },
     { "source": "/paquetes", "destination": "/api" },
     { "source": "/adicionales", "destination": "/api" },
-    { "source": "/solicitudes", "destination": "/api" }
+    { "source": "/solicitudes", "destination": "/api" },
+    { "source": "/solicitudes/:ruta*", "destination": "/api" }
   ],
   "crons": [
     { "path": "/api/cron/expirar", "schedule": "0 9 * * *" }

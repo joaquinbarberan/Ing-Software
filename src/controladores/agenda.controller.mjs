@@ -6,7 +6,7 @@ import salaModelo from '../modelos/salas.model.mjs';
 import eventoModelo from '../modelos/eventos.model.mjs';
 import cajaModelo from '../modelos/caja.model.mjs';
 import { enviarRecordatorio } from '../utilidades/correo.mjs';
-import { mercadoPagoConfigurado, crearLinkDePago } from '../utilidades/mercadopago.mjs';
+import { mercadoPagoConfigurado, crearLinkDePago, venceDeLaSena } from '../utilidades/mercadopago.mjs';
 import { ESTADOS_TERMINALES } from '../bd/esquema.mjs';
 import { tienePermiso } from '../middleware/permisos.mjs';
 import { ErrorNegocio, manejar, entero, importe, hoy, REGEX_FECHA, REGEX_HORA } from '../utilidades/errores.mjs';
@@ -50,10 +50,17 @@ async function obtenerSalaValida(salaId) {
 // informa como ocupada una fecha que ya debería estar libre (RN03).
 async function expirarPresenadas() {
   const vencidas = await reservaModelo.expirarPresenadas();
-  for (const id of vencidas) {
-    await reservaModelo.registrarHistorial(id, null, 'expiracion', 'Pasaron 72 horas sin registrar la seña. La fecha quedó liberada.');
+  for (const { id, online } of vencidas) {
+    if (!online) {
+      await reservaModelo.registrarHistorial(id, null, 'expiracion', 'Pasaron 72 horas sin registrar la seña. La fecha quedó liberada.');
+      continue;
+    }
+    // Reserva tomada desde la web que no se pagó a tiempo: la solicitud vuelve a Ventas
+    const solicitudId = await solicitudModelo.reabrirPorReserva(id);
+    await reservaModelo.registrarHistorial(id, null, 'expiracion',
+      `El cliente no pagó la seña online a tiempo. La fecha quedó liberada${solicitudId ? ` y la solicitud web N.º ${solicitudId} volvió a Solicitudes pendientes` : ''}.`);
   }
-  return vencidas;
+  return vencidas.map(fila => fila.id);
 }
 
 // Calcula importe y seña según el paquete (CU-12 Generar presupuesto)
@@ -209,15 +216,15 @@ function salaPublica(sala) {
 
 // Manda el recordatorio al cliente después de guardar la reserva y deja constancia en el historial.
 // Va fuera de la transacción: si el correo falla, la reserva queda registrada igual.
-export async function recordarPorCorreo(reserva, usuarioId) {
+export async function recordarPorCorreo(reserva, usuarioId, linkYaCreado = null) {
   // Si Mercado Pago está configurado, el correo incluye el link para pagar la seña.
   // Si falla, el correo sale igual sin el link.
-  let linkPago = null;
-  if (reserva.cliente_email && mercadoPagoConfigurado() && reserva.estado === 'presenada') {
+  let linkPago = linkYaCreado;
+  if (!linkPago && reserva.cliente_email && mercadoPagoConfigurado() && reserva.estado === 'presenada') {
     try {
       linkPago = (await crearLinkDePago({
         reservaId: reserva.id, monto: Number(reserva.sena_requerida),
-        vence: new Date(new Date(reserva.fecha_alta).getTime() + 72 * 3600 * 1000),
+        vence: venceDeLaSena(reserva), soloPagoInmediato: Boolean(reserva.vence_en),
         concepto: `Seña reserva N.º ${reserva.id} · Diverty Park · ${reserva.fecha}`
       })).url;
     } catch (error) {

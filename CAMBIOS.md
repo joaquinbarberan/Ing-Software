@@ -5,6 +5,30 @@ Las entradas más nuevas van arriba.
 
 ---
 
+## 25/11/2026 · Reserva online: pago de la seña desde la web con confirmación automática
+
+**Módulos del informe:** M1 Agenda y Reservas (CU-02), M4 Caja y Cobros (CU-13, Mercado Pago como sistema externo)
+**Requerimientos relacionados:** RF01, RF02, RF06 · RN02, RN03
+
+### Qué se agregó
+
+- **Botón "Pagar la seña con Mercado Pago"** en la pantalla final de la solicitud web, sólo si Mercado Pago está configurado.
+- **Reserva tomada desde la web:** al tocar el botón se crea la reserva Preseñada con un plazo corto de 60 minutos (columna nueva `reservas.vence_en`) y se genera el link de la seña, sin pagos en efectivo. Si Mercado Pago falla, se deshace todo.
+- **Confirmación automática:** el aviso de Mercado Pago confirma la reserva (RN02) y se envía el correo "¡Reserva confirmada!" al cliente con copia al salón. El mismo correo sale cuando la seña se registra en caja.
+- **Vencimiento:** la regla de expiración (RN03) usa `vence_en` si existe, y si no, las 72 horas. Al vencer una reserva web, la solicitud vuelve a Pendientes para Ventas.
+- **Pago tardío:** si el horario sigue libre, la reserva se reactiva y se confirma. Si no, queda como ajuste con aviso para devolverlo.
+- La conversión de solicitud en reserva se unificó en una sola función (`crearReservaDesdeSolicitud`), que usan Ventas y la web.
+
+### Archivos
+
+`controladores/solicitudes.controller.mjs`, `controladores/caja.controller.mjs`, `controladores/agenda.controller.mjs`, `modelos/reservas.model.mjs`, `modelos/solicitudes.model.mjs`, `utilidades/mercadopago.mjs`, `utilidades/correo.mjs`, `bd/esquema.mjs`, `app.mjs`, `vercel.json`, `public/reservas.html`, `public/js/reservas.js`, `public/css/estilos.css`, `public/js/sistema/vistas/solicitudes.js`, `public/js/sistema/vistas/reserva.js`.
+
+### Cómo probarlo
+
+Con credenciales de prueba de Mercado Pago: hacer una solicitud en *Reservá tu fiesta*, tocar "Pagar la seña", pagar con una tarjeta de prueba y verificar que la reserva aparece Confirmada en la agenda y que llega el correo de confirmación.
+
+---
+
 ## 12/11/2026 · Cobro con Mercado Pago y backup diario automático
 
 **Módulos del informe:** M4 Caja y Cobros (CU-A4 con Mercado Pago como sistema externo, CU-13)

@@ -356,7 +356,23 @@
 
         <div class="rv-resumen" id="rv-final-resumen"></div>
 
-        <p>
+        <!-- Pago online de la seña (sólo si el salón tiene Mercado Pago configurado) -->
+        <div class="rv-pago-online" id="rv-pago-online" hidden>
+          <p class="rv-pago-titulo">Confirmá tu fecha ahora</p>
+          <p>
+            Pagá la seña de <strong id="rv-pago-monto"></strong> con Mercado Pago
+            y tu reserva queda <strong>confirmada al instante</strong>.
+            Al tocar el botón guardamos tu horario durante
+            <span id="rv-pago-minutos">60</span> minutos mientras pagás.
+          </p>
+          <button type="button" class="rv-boton-mp" id="rv-pagar">
+            Pagar la seña con Mercado Pago
+          </button>
+          <p class="rv-pago-error" id="rv-pago-error" role="alert" hidden></p>
+          <p class="rv-pago-nota">Tarjeta de crédito, débito o dinero en cuenta de Mercado Pago.</p>
+        </div>
+
+        <p id="rv-final-texto">
           Nuestro equipo de ventas te va a contactar para confirmar
           el presupuesto y pasarte los datos de la seña.
           <strong>La fecha queda reservada cuando se registra la seña.</strong>

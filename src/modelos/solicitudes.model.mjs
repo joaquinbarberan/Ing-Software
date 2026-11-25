@@ -265,6 +265,44 @@ const solicitudModelo = {
     return resultado.rowCount > 0;
   },
 
+  // Bloquea la solicitud mientras se la convierte (dos clics seguidos en "Pagar" no crean dos reservas)
+  async bloquear(id, bd = conexion) {
+    await bd.query('SELECT id FROM solicitudes_reserva WHERE id = $1 FOR UPDATE', [id]);
+  },
+
+  // Si la reserva tomada desde la web venció sin pago, la solicitud vuelve a Pendientes para que
+  // Ventas contacte al cliente. Sólo aplica a las convertidas automáticamente (sin usuario).
+  // Conserva reserva_id: si después llega un pago tardío, la reserva se puede reactivar.
+  async reabrirPorReserva(reservaId, bd = conexion) {
+    const resultado = await bd.query(`
+      UPDATE solicitudes_reserva
+      SET estado = 'pendiente', atendida_por = NULL, atendida_en = NULL
+      WHERE reserva_id = $1 AND atendida_por IS NULL AND estado = 'convertida'
+      RETURNING id
+    `, [reservaId]);
+    const solicitudId = resultado.rows[0]?.id ?? null;
+    if (solicitudId) {
+      await bd.query(`
+        UPDATE adicionales_contratados SET reserva_id = NULL
+        WHERE solicitud_id = $1 AND reserva_id = $2
+      `, [solicitudId, reservaId]);
+    }
+    return solicitudId;
+  },
+
+  // Si un pago tardío reactiva la reserva web, la solicitud vuelve a quedar convertida
+  async reconvertir(reservaId, bd = conexion) {
+    const resultado = await bd.query(`
+      UPDATE solicitudes_reserva SET estado = 'convertida', atendida_en = NOW()
+      WHERE reserva_id = $1 AND estado = 'pendiente'
+      RETURNING id
+    `, [reservaId]);
+    const solicitudId = resultado.rows[0]?.id;
+    if (solicitudId) {
+      await bd.query('UPDATE adicionales_contratados SET reserva_id = $2 WHERE solicitud_id = $1 AND reserva_id IS NULL', [solicitudId, reservaId]);
+    }
+  },
+
   async descartar(id, motivo, usuarioId, bd = conexion) {
     const resultado = await bd.query(`
       UPDATE solicitudes_reserva
