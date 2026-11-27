@@ -303,12 +303,12 @@
             <label>
               DNI
               <input name="dni" inputmode="numeric"
-                autocomplete="off" placeholder="Sin puntos" required>
+                pattern="[0-9]{7,8}" autocomplete="off" placeholder="Sin puntos" required>
             </label>
 
             <label>
               Teléfono / WhatsApp
-              <input name="telefono" type="tel"
+              <input name="telefono" type="tel" inputmode="tel"
                 autocomplete="tel" placeholder="351 555-1234" required>
             </label>
           </div>

@@ -1261,6 +1261,20 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
 
+  // DNI: sólo números, hasta 8. Teléfono: sin letras.
+  const campoDni = document.querySelector('#rv-formulario [name=dni]');
+  campoDni?.addEventListener('input', () => {
+    const limpio = campoDni.value.replace(/\D/g, '').slice(0, 8);
+    if (limpio !== campoDni.value) campoDni.value = limpio;
+  });
+
+  const campoTelefono = document.querySelector('#rv-formulario [name=telefono]');
+  campoTelefono?.addEventListener('input', () => {
+    const masInicial = campoTelefono.value.trimStart().startsWith('+') ? '+' : '';
+    const limpio = (masInicial + campoTelefono.value.replace(/[^\d\s()-]/g, '')).slice(0, 20);
+    if (limpio !== campoTelefono.value) campoTelefono.value = limpio;
+  });
+
   // Nombre y apellido: sin números ni símbolos.
   document.querySelectorAll('#rv-formulario [name=nombre], #rv-formulario [name=apellido]').forEach(campo => {
     campo.addEventListener('input', () => {

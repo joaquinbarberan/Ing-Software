@@ -46,6 +46,12 @@ export function importe(valor) {
 
 // Nombres y apellidos de personas: sólo letras (con acentos), espacios, apóstrofo y guion.
 // Sin números ni símbolos. Debe empezar con una letra y tener al menos 2 caracteres.
+// Teléfono: números, espacios, guiones, paréntesis y un + inicial; al menos 8 números
+export function telefonoValido(telefono) {
+  const valor = String(telefono || '').trim();
+  return /^\+?[\d\s()-]{8,20}$/.test(valor) && valor.replace(/\D/g, '').length >= 8;
+}
+
 export const REGEX_NOMBRE = /^\p{L}[\p{L}' -]{1,99}$/u;
 
 export const REGEX_FECHA = /^\d{4}-\d{2}-\d{2}$/;

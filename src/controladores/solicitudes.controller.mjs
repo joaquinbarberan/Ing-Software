@@ -15,6 +15,7 @@ import {
   entero,
   hoy,
   REGEX_NOMBRE,
+  telefonoValido,
   REGEX_FECHA,
   REGEX_HORA
 } from '../utilidades/errores.mjs';
@@ -430,7 +431,7 @@ const solicitudControlador = {
       });
     }
 
-    if (datos.telefono.replace(/\D/g, '').length < 8) {
+    if (!telefonoValido(datos.telefono)) {
       throw new ErrorNegocio(400, 'Ingresá un teléfono válido.', {
         campo: 'telefono'
       });

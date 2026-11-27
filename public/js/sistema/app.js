@@ -190,6 +190,14 @@ async function iniciar() {
     const limpio = evento.target.value.replace(/[^\p{L}' -]/gu, '');
     if (limpio !== evento.target.value) evento.target.value = limpio;
   });
+  // DNI: sólo números, hasta 8. Teléfono: números, espacios, guiones, paréntesis y el + inicial.
+  document.addEventListener('input', (evento) => {
+    const campo = evento.target;
+    let limpio = null;
+    if (campo.matches?.('input[name=dni]')) limpio = campo.value.replace(/\D/g, '').slice(0, 8);
+    else if (campo.matches?.('input[type=tel]')) limpio = limpiarTelefono(campo.value);
+    if (limpio !== null && limpio !== campo.value) campo.value = limpio;
+  });
 
   window.addEventListener('hashchange', mostrarRuta);
   mostrarRuta();
@@ -203,3 +211,9 @@ async function iniciar() {
 }
 
 iniciar();
+
+// Deja sólo lo que puede tener un teléfono: números, espacios, guiones, paréntesis y un + al principio
+function limpiarTelefono(valor) {
+  const masInicial = valor.trimStart().startsWith('+') ? '+' : '';
+  return (masInicial + valor.replace(/[^\d\s()-]/g, '')).slice(0, 20);
+}

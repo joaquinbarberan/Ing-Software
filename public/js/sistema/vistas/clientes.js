@@ -14,7 +14,7 @@ function formularioCliente(cliente, alGuardar) {
           <label class="campo"><span>Nombre</span><input name="nombre" data-solo-nombre value="${esc(cliente?.nombre)}" required></label>
           <label class="campo"><span>Apellido</span><input name="apellido" data-solo-nombre value="${esc(cliente?.apellido)}" required></label>
           <label class="campo"><span>DNI</span><input name="dni" value="${esc(cliente?.dni)}" inputmode="numeric" required></label>
-          <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" value="${esc(cliente?.telefono)}" required></label>
+          <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" inputmode="tel" value="${esc(cliente?.telefono)}" required></label>
         </div>
         <label class="campo"><span>Correo (opcional)</span><input name="email" type="email" value="${esc(cliente?.email)}"></label>
         <p class="nota">Los datos se usan sólo para gestionar las reservas del salón (Ley 25.326 de Protección de Datos Personales).</p>

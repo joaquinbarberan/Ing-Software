@@ -46,7 +46,7 @@ export default async function vistaNuevaReserva(contenedor, { parametros }) {
           <div class="columnas-2 compacta">
             <label class="campo"><span>Nombre</span><input name="nombre" data-solo-nombre autocomplete="off"></label>
             <label class="campo"><span>Apellido</span><input name="apellido" data-solo-nombre autocomplete="off"></label>
-            <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" autocomplete="off"></label>
+            <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" inputmode="tel" autocomplete="off"></label>
             <label class="campo"><span>Correo</span><input name="email" type="email" autocomplete="off"></label>
           </div>
           <button type="button" class="boton boton-secundario" data-registrar-cliente hidden>Registrar cliente</button>
