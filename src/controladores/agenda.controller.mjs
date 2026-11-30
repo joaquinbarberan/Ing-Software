@@ -12,7 +12,7 @@ import { tienePermiso } from '../middleware/permisos.mjs';
 import { ErrorNegocio, manejar, entero, importe, hoy, REGEX_FECHA, REGEX_HORA } from '../utilidades/errores.mjs';
 import {
   precioPara, senaPara, calcularLiquidacion, horarioLibreMasCercano, horariosLibres, aHora,
-  HORA_APERTURA, HORA_CIERRE, PORCENTAJE_SENA
+  HORA_APERTURA, HORA_CIERRE, PORCENTAJE_SENA, formatoPesos, redondear
 } from '../utilidades/calculos.mjs';
 import solicitudModelo from '../modelos/solicitudes.model.mjs';
 
@@ -528,10 +528,12 @@ const agendaControlador = {
           const calculo = await calcularPresupuesto({ paqueteId: actual.paquete_id, personas, importeManual: datos.importe_manual, usuario });
           importeEstimado = calculo.importe_estimado;
         }
-      } else {
+      } else if (actual.paquete_id) {
+        // Precio del paquete para las personas nuevas + los adicionales contratados
         const paquete = await catalogoModelo.obtenerPaquete(actual.paquete_id, bd);
-        importeEstimado = precioPara(paquete, personas);
+        importeEstimado = redondear(precioPara(paquete, personas) + await eventoModelo.totalContratados(id, bd));
       }
+      // Reserva tomada desde la web (sin paquete): el presupuesto se armó con la sala y los adicionales y se mantiene
 
       // A3: si sólo cambia la cantidad de personas se omite la verificación de superposición
       if (cambiaFranja) {
@@ -557,7 +559,7 @@ const agendaControlador = {
         cambios.push(`horario ${actual.hora_inicio}-${actual.hora_fin} a ${horaInicio}-${horaFin}`);
       }
       if (personas !== actual.personas_contratadas) cambios.push(`personas ${actual.personas_contratadas} a ${personas}`);
-      if (importeEstimado !== Number(actual.importe_estimado)) cambios.push(`importe $${actual.importe_estimado} a $${importeEstimado}`);
+      if (importeEstimado !== Number(actual.importe_estimado)) cambios.push(`importe ${formatoPesos(actual.importe_estimado)} a ${formatoPesos(importeEstimado)}`);
       if ((datos.observaciones ?? actual.observaciones) !== actual.observaciones) cambios.push('observaciones');
       const motivo = (datos.motivo || '').trim();
 

@@ -93,7 +93,7 @@ export async function seccionEvento(contenedor, reserva, actualizar) {
             </div>
             <div class="columnas-2 compacta" id="consumo-libre" hidden>
               <label class="campo"><span>Descripción</span><input name="descripcion" maxlength="200"></label>
-              <label class="campo"><span>Precio unitario</span><input type="number" name="precio_unitario" min="1" step="1"></label>
+              <label class="campo"><span>Precio unitario</span><input type="number" class="importe" name="precio_unitario" min="0.01" step="0.01"></label>
             </div>
             <button type="submit" class="boton boton-primario">Agregar consumo</button>
           </form>` : ''}

@@ -3,7 +3,7 @@
 // abre "Nueva reserva" con todo precargado (CU-02 vuelve a verificar la superposición al guardar).
 import { api, query } from '../api.js';
 import { ponerMigas, navegar } from '../navegacion.js';
-import { esc, fechaLarga, fechaHora, confirmar, avisar, mostrarError, panelError, enlaceWhatsapp } from '../util.js';
+import { esc, pesos, fechaLarga, fechaHora, confirmar, avisar, mostrarError, panelError, enlaceWhatsapp } from '../util.js';
 
 const FILTROS = [
   { valor: 'pendiente', texto: 'Pendientes' },
@@ -49,8 +49,8 @@ function tarjeta(s) {
 
 ${s.importe_estimado != null ? `
   <p>
-    Presupuesto: <strong>$${Number(s.importe_estimado).toLocaleString('es-AR')}</strong>
-    · Seña: $${Number(s.sena_requerida).toLocaleString('es-AR')}
+    Presupuesto: <strong>${pesos(s.importe_estimado)}</strong>
+    · Seña: ${pesos(s.sena_requerida)}
   </p>
 ` : ''}
 

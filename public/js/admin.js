@@ -106,10 +106,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             <td>${sala.capacidad_ninos} niños</td>
             <td>${sala.capacidad_adultos} adultos</td>
             <td>
-  <strong>$${Number(sala.precio_lunes_jueves).toLocaleString('es-AR')}</strong>
+  <strong>$${Number(sala.precio_lunes_jueves).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
 </td>
 <td>
-  <strong>$${Number(sala.precio_viernes_domingo).toLocaleString('es-AR')}</strong>
+  <strong>$${Number(sala.precio_viernes_domingo).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
 </td>
             <td style="max-width: 250px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${sala.descripcion}">
               ${sala.descripcion || 'Sin descripción'}

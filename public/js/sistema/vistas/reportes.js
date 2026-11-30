@@ -60,6 +60,10 @@ export default async function vistaReportes(contenedor, { parametros }) {
         <div class="tarjeta-dato"><span>Excedentes cobrados</span><strong>${pesos(r.excedentes)}</strong><small>${r.personas_excedentes} personas por encima de lo contratado</small></div>
         <div class="tarjeta-dato"><span>Adicionales cobrados</span><strong>${pesos(r.adicionales)}</strong></div>
         <div class="tarjeta-dato"><span>Costo de insumos recibidos</span><strong>${pesos(r.costo_insumos)}</strong></div>
+        <div class="tarjeta-dato"><span>Pagos a coordinadores</span><strong>${pesos(r.egresos_coordinadores)}</strong></div>
+        <div class="tarjeta-dato"><span>Compras de insumos</span><strong>${pesos(r.egresos_insumos)}</strong></div>
+        <div class="tarjeta-dato"><span>Otros egresos</span><strong>${pesos(r.egresos_otros)}</strong></div>
+        <div class="tarjeta-dato destacado"><span>Resultado (cobrado − egresos)</span><strong>${pesos(Number(datos.total_cobrado) - Number(r.egresos))}</strong></div>
       </div>
       <p class="nota">Excedentes y adicionales son los ingresos que antes se perdían con el registro manual (sección 5.2 del informe).</p>
 

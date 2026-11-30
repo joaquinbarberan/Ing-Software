@@ -21,6 +21,22 @@ function activo(valor) {
   return valor === undefined ? true : valor === true || valor === 'true';
 }
 
+// Cómo se cobra un adicional: por cantidad (con un mínimo) o un precio fijo por evento,
+// con cuántas horas de anticipación hay que encargarlo y si se puede quitar una vez contratado.
+function reglasAdicional(cuerpo) {
+  const modalidad = cuerpo.modalidad_cobro === 'por_evento' ? 'por_evento' : 'cantidad';
+  const vacio = (valor) => valor === undefined || valor === null || valor === '';
+  const minimo = modalidad === 'por_evento' ? 1 : (vacio(cuerpo.cantidad_minima) ? 1 : Number(cuerpo.cantidad_minima));
+  if (!Number.isInteger(minimo) || minimo < 1 || minimo > 1000) {
+    throw new ErrorNegocio(400, 'La cantidad mínima tiene que ser un número entero entre 1 y 1000.');
+  }
+  const anticipacion = vacio(cuerpo.anticipacion_horas) ? 72 : Number(cuerpo.anticipacion_horas);
+  if (!Number.isInteger(anticipacion) || anticipacion < 0 || anticipacion > 720) {
+    throw new ErrorNegocio(400, 'La anticipación tiene que ser un número entero de horas entre 0 y 720.');
+  }
+  return { modalidad_cobro: modalidad, cantidad_minima: minimo, anticipacion_horas: anticipacion, anulable: cuerpo.anulable === true || cuerpo.anulable === 'true' };
+}
+
 const catalogoControlador = {
 
   // --- PAQUETES ---
@@ -70,7 +86,8 @@ const catalogoControlador = {
       nombre: texto(peticion.body.nombre, 'nombre'),
       precio: montoValido(peticion.body.precio, 'el precio'),
       unidad: (peticion.body.unidad || 'unidad').trim(),
-      activo: activo(peticion.body.activo)
+      activo: activo(peticion.body.activo),
+      ...reglasAdicional(peticion.body)
     });
     if (!adicional) throw new ErrorNegocio(404, 'El adicional no existe.');
     respuesta.status(id ? 200 : 201).json(adicional);

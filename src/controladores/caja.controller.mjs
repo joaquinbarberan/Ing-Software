@@ -3,10 +3,11 @@ import reservaModelo from '../modelos/reservas.model.mjs';
 import eventoModelo from '../modelos/eventos.model.mjs';
 import cajaModelo from '../modelos/caja.model.mjs';
 import solicitudModelo from '../modelos/solicitudes.model.mjs';
+import catalogoModelo from '../modelos/catalogos.model.mjs';
 import { detalleReserva } from './agenda.controller.mjs';
 import { enviarConfirmacion } from '../utilidades/correo.mjs';
 import { ErrorNegocio, manejar, entero, importe, hoy, REGEX_FECHA } from '../utilidades/errores.mjs';
-import { calcularLiquidacion, redondear } from '../utilidades/calculos.mjs';
+import { calcularLiquidacion, redondear, formatoPesos } from '../utilidades/calculos.mjs';
 import {
   mercadoPagoConfigurado, crearLinkDePago, obtenerPago, buscarPagosDeReserva, reservaDeReferencia, firmaValida, venceDeLaSena
 } from '../utilidades/mercadopago.mjs';
@@ -16,10 +17,6 @@ import {
 
 const TIPOS = ['sena', 'parcial', 'saldo', 'ajuste'];
 const MEDIOS = ['efectivo', 'transferencia', 'mercado_pago', 'tarjeta'];
-
-function formatoPesos(monto) {
-  return `$${Number(monto).toLocaleString('es-AR')}`;
-}
 
 async function cuentaActual(reserva, bd) {
   // Una consulta por vez: dentro de una transacción todas comparten la misma conexión
@@ -385,6 +382,116 @@ const cajaControlador = {
 
   // CU-15 · Emitir reportes de ingresos (RF11). Sólo Gerencia y Administración (RNF05).
   // GET /api/v1/reportes?desde=&hasta=
+  // --- EGRESOS: pagos a coordinadores y compras de insumos ---
+
+  // GET /api/v1/caja/egresos?desde=&hasta=
+  egresos: manejar(async (peticion, respuesta) => {
+    const { desde, hasta } = peticion.query;
+    if (!REGEX_FECHA.test(desde || '') || !REGEX_FECHA.test(hasta || '')) throw new ErrorNegocio(400, 'Indicá el período.');
+    respuesta.json(await cajaModelo.listarEgresos(desde, hasta));
+  }),
+
+  // GET /api/v1/caja/coordinadores-a-pagar
+  coordinadoresAPagar: manejar(async (peticion, respuesta) => {
+    const filas = await cajaModelo.coordinadoresAPagar();
+    respuesta.json(filas.map(f => ({ ...f, monto_sugerido: redondear(Number(f.horas) * Number(f.tarifa_hora)) })));
+  }),
+
+  // POST /api/v1/caja/egresos
+  // { tipo: coordinador|insumo|otro, monto, medio, fecha, comprobante, descripcion,
+  //   reserva_id, coordinador_id, horas, insumo_id, adicional_id, cantidad }
+  registrarEgreso: manejar(async (peticion, respuesta) => {
+    const cuerpo = peticion.body;
+    const usuario = peticion.usuario;
+    const tipo = cuerpo.tipo;
+    const monto = importe(cuerpo.monto);
+    const fecha = REGEX_FECHA.test(cuerpo.fecha || '') ? cuerpo.fecha : null;
+    const comprobante = (cuerpo.comprobante || '').trim().slice(0, 200);
+    let descripcion = (cuerpo.descripcion || '').trim().slice(0, 200);
+    const reservaId = cuerpo.reserva_id ? entero(cuerpo.reserva_id) : null;
+
+    if (!['coordinador', 'insumo', 'otro'].includes(tipo)) throw new ErrorNegocio(400, 'Elegí el tipo de egreso.');
+    if (!MEDIOS.includes(cuerpo.medio)) throw new ErrorNegocio(400, 'Elegí el medio de pago.');
+    if (!(monto > 0)) throw new ErrorNegocio(400, 'Ingresá un monto mayor a cero.');
+    if (fecha && fecha > hoy()) throw new ErrorNegocio(400, 'La fecha del egreso no puede ser futura.');
+    if (cuerpo.reserva_id && !(reservaId > 0)) throw new ErrorNegocio(400, 'La reserva indicada no es válida.');
+
+    const datos = { tipo, fecha, monto, medio: cuerpo.medio, comprobante, reserva_id: reservaId, registrado_por: usuario.id };
+    const reserva = reservaId ? await reservaModelo.obtenerPorId(reservaId) : null;
+    if (reservaId && !reserva) throw new ErrorNegocio(404, 'La reserva no existe.');
+    const delEvento = reserva ? ` · evento N.º ${reserva.id} del ${reserva.fecha.split('-').reverse().join('/')}` : '';
+
+    if (tipo === 'coordinador') {
+      const coordinador = await catalogoModelo.obtenerCoordinador(entero(cuerpo.coordinador_id));
+      if (!coordinador) throw new ErrorNegocio(400, 'Elegí el coordinador al que se le paga.');
+      const horas = cuerpo.horas === undefined || cuerpo.horas === '' ? null : Number(cuerpo.horas);
+      if (horas !== null && !(horas > 0 && horas <= 24)) throw new ErrorNegocio(400, 'Las horas trabajadas tienen que estar entre 0 y 24.');
+      Object.assign(datos, { coordinador_id: coordinador.id, horas });
+      descripcion = descripcion || `Pago a ${coordinador.nombre}${horas ? ` (${horas} h)` : ''}${delEvento}`;
+    } else if (tipo === 'insumo') {
+      const cantidad = cuerpo.cantidad === undefined || cuerpo.cantidad === '' ? null : Number(cuerpo.cantidad);
+      if (cantidad !== null && !(cantidad > 0)) throw new ErrorNegocio(400, 'La cantidad tiene que ser mayor a cero.');
+      let nombre = '';
+      if (cuerpo.insumo_id) {
+        const insumo = await catalogoModelo.obtenerInsumo(entero(cuerpo.insumo_id));
+        if (!insumo) throw new ErrorNegocio(400, 'El insumo elegido no existe.');
+        datos.insumo_id = insumo.id;
+        nombre = `${cantidad ? `${cantidad} ${insumo.unidad} de ` : ''}${insumo.nombre}`;
+      } else if (cuerpo.adicional_id) {
+        const adicional = await catalogoModelo.obtenerAdicional(entero(cuerpo.adicional_id));
+        if (!adicional) throw new ErrorNegocio(400, 'El adicional elegido no existe.');
+        datos.adicional_id = adicional.id;
+        nombre = `${cantidad ? `${cantidad} × ` : ''}${adicional.nombre}`;
+      }
+      if (!nombre && !descripcion) throw new ErrorNegocio(400, 'Elegí el insumo o escribí qué se compró.');
+      datos.cantidad = cantidad;
+      descripcion = descripcion || `Compra: ${nombre}${delEvento}`;
+    } else if (!descripcion) {
+      throw new ErrorNegocio(400, 'Escribí el concepto del egreso.');
+    }
+    datos.descripcion = descripcion;
+
+    let mensaje = 'Egreso registrado.';
+    try {
+      await enTransaccion(async (bd) => {
+        const egreso = await cajaModelo.crearEgreso(datos, bd);
+        if (reserva) {
+          await reservaModelo.registrarHistorial(reserva.id, usuario.id, 'egreso', `${descripcion}: ${formatoPesos(monto)}.`, bd);
+        }
+        // Si la compra corresponde al pedido de insumos del evento, esa línea queda recibida con su costo real (RF14)
+        if (reserva && datos.insumo_id) {
+          const linea = await cajaModelo.lineaPendiente(reserva.id, datos.insumo_id, bd);
+          if (linea) {
+            await eventoModelo.registrarRecepcion(linea.id, monto, usuario.id, bd);
+            mensaje = 'Egreso registrado. El insumo quedó como recibido en el pedido del evento.';
+          }
+        }
+        return egreso;
+      });
+    } catch (error) {
+      if (error.code === '23505') throw new ErrorNegocio(409, 'A ese coordinador ya se le registró el pago de este evento.');
+      throw error;
+    }
+    respuesta.status(201).json({ mensaje });
+  }),
+
+  // POST /api/v1/egresos/:id/anular   { motivo }
+  anularEgreso: manejar(async (peticion, respuesta) => {
+    const egreso = await cajaModelo.obtenerEgreso(entero(peticion.params.id));
+    if (!egreso) throw new ErrorNegocio(404, 'El egreso no existe.');
+    if (egreso.anulado) throw new ErrorNegocio(409, 'El egreso ya estaba anulado.');
+    const motivo = (peticion.body.motivo || '').trim();
+    if (!motivo) throw new ErrorNegocio(400, 'Indicá el motivo de la anulación.');
+    await enTransaccion(async (bd) => {
+      await cajaModelo.anularEgreso(egreso.id, motivo, peticion.usuario.id, bd);
+      if (egreso.reserva_id) {
+        await reservaModelo.registrarHistorial(egreso.reserva_id, peticion.usuario.id, 'egreso',
+          `Egreso anulado (${egreso.descripcion}, ${formatoPesos(egreso.monto)}). Motivo: ${motivo}`, bd);
+      }
+    });
+    respuesta.json({ mensaje: 'Egreso anulado.' });
+  }),
+
   reportes: manejar(async (peticion, respuesta) => {
     const { desde, hasta } = peticion.query;
     if (!REGEX_FECHA.test(desde || '') || !REGEX_FECHA.test(hasta || '')) throw new ErrorNegocio(400, 'Indicá el período.');

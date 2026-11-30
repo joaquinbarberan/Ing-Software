@@ -106,6 +106,78 @@ const cajaModelo = {
     return resultado.rows;
   },
 
+  // --- EGRESOS (pagos a coordinadores y compras de insumos) ---
+  async listarEgresos(desde, hasta, bd = conexion) {
+    const resultado = await bd.query(`
+      SELECT e.*, to_char(e.fecha, 'YYYY-MM-DD') AS fecha, r.fecha AS fecha_evento, co.nombre AS coordinador,
+             i.nombre AS insumo, a.nombre AS adicional,
+             u.nombre_usuario AS registrado_por_usuario, ua.nombre_usuario AS anulado_por_usuario
+      FROM egresos e
+      LEFT JOIN reservas r ON r.id = e.reserva_id
+      LEFT JOIN coordinadores co ON co.id = e.coordinador_id
+      LEFT JOIN insumos i ON i.id = e.insumo_id
+      LEFT JOIN adicionales a ON a.id = e.adicional_id
+      LEFT JOIN usuarios u ON u.id = e.registrado_por
+      LEFT JOIN usuarios ua ON ua.id = e.anulado_por
+      WHERE e.fecha BETWEEN $1 AND $2
+      ORDER BY e.fecha DESC, e.registrado_en DESC
+    `, [desde, hasta]);
+    return resultado.rows;
+  },
+
+  async obtenerEgreso(id, bd = conexion) {
+    const resultado = await bd.query('SELECT * FROM egresos WHERE id = $1', [id]);
+    return resultado.rows[0];
+  },
+
+  async crearEgreso(datos, bd = conexion) {
+    const resultado = await bd.query(`
+      INSERT INTO egresos (tipo, fecha, monto, medio, descripcion, comprobante, reserva_id, coordinador_id,
+                           insumo_id, adicional_id, cantidad, horas, registrado_por)
+      VALUES ($1, COALESCE($2::date, CURRENT_DATE), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *
+    `, [datos.tipo, datos.fecha || null, datos.monto, datos.medio, datos.descripcion, datos.comprobante || null,
+        datos.reserva_id || null, datos.coordinador_id || null, datos.insumo_id || null, datos.adicional_id || null,
+        datos.cantidad ?? null, datos.horas ?? null, datos.registrado_por]);
+    return resultado.rows[0];
+  },
+
+  async anularEgreso(id, motivo, usuarioId, bd = conexion) {
+    await bd.query(`
+      UPDATE egresos SET anulado = TRUE, motivo_anulacion = $1, anulado_por = $2, anulado_en = NOW() WHERE id = $3
+    `, [motivo, usuarioId, id]);
+  },
+
+  // Coordinadores que trabajaron en eventos (en curso o realizados) y todavía no cobraron.
+  // El monto sugerido es horas del evento × tarifa por hora.
+  async coordinadoresAPagar(bd = conexion) {
+    const resultado = await bd.query(`
+      SELECT a.reserva_id, a.coordinador_id, c.nombre AS coordinador, c.tarifa_hora,
+             r.fecha, to_char(r.hora_inicio, 'HH24:MI') AS hora_inicio, to_char(r.hora_fin, 'HH24:MI') AS hora_fin,
+             r.estado, s.nombre AS sala_nombre, cl.apellido AS cliente_apellido,
+             ROUND(EXTRACT(EPOCH FROM (r.hora_fin - r.hora_inicio)) / 3600, 2) AS horas
+      FROM asignaciones a
+      JOIN coordinadores c ON c.id = a.coordinador_id
+      JOIN reservas r ON r.id = a.reserva_id
+      JOIN salas s ON s.id = r.sala_id
+      JOIN clientes cl ON cl.id = r.cliente_id
+      WHERE r.estado IN ('en_curso','realizada')
+        AND NOT EXISTS (
+          SELECT 1 FROM egresos e
+          WHERE e.tipo = 'coordinador' AND NOT e.anulado AND e.reserva_id = a.reserva_id AND e.coordinador_id = a.coordinador_id
+        )
+      ORDER BY r.fecha, r.hora_inicio, c.nombre
+    `);
+    return resultado.rows;
+  },
+
+  // Línea del pedido de insumos de una reserva que todavía no se recibió
+  async lineaPendiente(reservaId, insumoId, bd = conexion) {
+    const resultado = await bd.query(`
+      SELECT * FROM pedidos_insumos WHERE reserva_id = $1 AND insumo_id = $2 AND NOT recibido
+    `, [reservaId, insumoId]);
+    return resultado.rows[0];
+  },
+
   // --- LIQUIDACIÓN FINAL ---
   async obtenerLiquidacion(reservaId, bd = conexion) {
     const resultado = await bd.query(`
@@ -183,9 +255,17 @@ const cajaModelo = {
       FROM pedidos_insumos pi JOIN reservas r ON r.id = pi.reserva_id
       WHERE pi.recibido AND r.fecha BETWEEN $1 AND $2
     `, [desde, hasta]);
+    const egresos = await bd.query(`
+      SELECT COALESCE(SUM(monto), 0)::numeric AS egresos,
+             COALESCE(SUM(monto) FILTER (WHERE tipo = 'coordinador'), 0)::numeric AS egresos_coordinadores,
+             COALESCE(SUM(monto) FILTER (WHERE tipo = 'insumo'), 0)::numeric AS egresos_insumos,
+             COALESCE(SUM(monto) FILTER (WHERE tipo = 'otro'), 0)::numeric AS egresos_otros
+      FROM egresos WHERE NOT anulado AND fecha BETWEEN $1 AND $2
+    `, [desde, hasta]);
     return {
       ...liquidado.rows[0],
       ...insumos.rows[0],
+      ...egresos.rows[0],
       reservas_por_estado: Object.fromEntries(estados.rows.map(fila => [fila.estado, fila.cantidad]))
     };
   }

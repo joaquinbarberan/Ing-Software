@@ -25,6 +25,12 @@ enrutador.post('/pagos/:id/anular', permitir('administracion'), cajaControlador.
 enrutador.get('/caja/movimientos', permitir(...CAJA), cajaControlador.movimientos);
 enrutador.get('/caja/pendientes', permitir(...CAJA), cajaControlador.pendientes);
 
+// Egresos de caja: pagos a coordinadores y compras de insumos (Administración y Gerencia)
+enrutador.get('/caja/egresos', permitir('administracion'), cajaControlador.egresos);
+enrutador.get('/caja/coordinadores-a-pagar', permitir('administracion'), cajaControlador.coordinadoresAPagar);
+enrutador.post('/caja/egresos', permitir('administracion'), cajaControlador.registrarEgreso);
+enrutador.post('/egresos/:id/anular', permitir('administracion'), cajaControlador.anularEgreso);
+
 // CU-14 Emitir liquidación final
 enrutador.post('/reservas/:id/liquidacion', permitir('encargado', 'administracion'), cajaControlador.emitirLiquidacion);
 

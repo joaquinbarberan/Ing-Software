@@ -42,7 +42,7 @@ export function esc(valor) {
 }
 
 export function pesos(monto) {
-  return '$ ' + Number(monto || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+  return '$ ' + Number(monto || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];

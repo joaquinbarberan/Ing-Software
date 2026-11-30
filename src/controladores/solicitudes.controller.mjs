@@ -26,7 +26,8 @@ import {
   aMinutos,
   aHora,
   HORA_APERTURA,
-  HORA_CIERRE
+  HORA_CIERRE,
+  formatoPesos
 } from '../utilidades/calculos.mjs';
 
 const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -755,7 +756,7 @@ const solicitudControlador = {
 
       await reservaModelo.registrarHistorial(
         reserva.id, null, 'link_mercadopago',
-        `Link de Mercado Pago generado desde la página web por $${monto.toLocaleString('es-AR')} (seña).`, bd
+        `Link de Mercado Pago generado desde la página web por ${formatoPesos(monto)} (seña).`, bd
       );
 
       return { reserva, link, nueva };

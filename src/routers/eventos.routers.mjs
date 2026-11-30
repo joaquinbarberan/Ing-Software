@@ -14,6 +14,10 @@ enrutador.put('/reservas/:id/asistentes', permitir(...SALON), eventoControlador.
 enrutador.post('/reservas/:id/consumos', permitir(...SALON), eventoControlador.registrarConsumo);
 enrutador.post('/consumos/:id/anular', permitir(...SALON), eventoControlador.anularConsumo);
 
+// Adicionales contratados de la reserva (se cargan antes del evento y suman al presupuesto)
+enrutador.post('/reservas/:id/adicionales', permitir('ventas', 'administracion'), eventoControlador.agregarAdicional);
+enrutador.delete('/adicionales-contratados/:id', permitir('ventas', 'administracion'), eventoControlador.quitarAdicional);
+
 // CU-10 Asignar coordinadores (Administración)
 enrutador.get('/coordinadores/grilla', eventoControlador.grilla);
 enrutador.post('/reservas/:id/coordinadores', permitir('administracion'), eventoControlador.asignarCoordinador);

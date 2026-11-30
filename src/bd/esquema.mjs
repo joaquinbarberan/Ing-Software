@@ -422,7 +422,39 @@ const sentencias = [
     saldo NUMERIC(12, 2) NOT NULL,
     emitida_por INT REFERENCES usuarios(id),
     emitida_en TIMESTAMP NOT NULL DEFAULT NOW()
-  )`
+  )`,
+
+  // Egresos de caja: pagos a coordinadores y compras de insumos (o de adicionales que se encargan
+  // a un proveedor, como las pizzetas). Igual que los pagos, no se borran: se anulan (RN09).
+  `CREATE TABLE IF NOT EXISTS egresos (
+    id SERIAL PRIMARY KEY,
+    tipo VARCHAR(20) NOT NULL,
+    fecha DATE NOT NULL DEFAULT CURRENT_DATE,
+    monto NUMERIC(12, 2) NOT NULL,
+    medio VARCHAR(20) NOT NULL,
+    descripcion VARCHAR(200) NOT NULL,
+    comprobante VARCHAR(200),
+    reserva_id INT REFERENCES reservas(id),
+    coordinador_id INT REFERENCES coordinadores(id),
+    insumo_id INT REFERENCES insumos(id),
+    adicional_id INT REFERENCES adicionales(id),
+    cantidad NUMERIC(10, 2),
+    horas NUMERIC(6, 2),
+    registrado_por INT REFERENCES usuarios(id),
+    registrado_en TIMESTAMP NOT NULL DEFAULT NOW(),
+    anulado BOOLEAN NOT NULL DEFAULT FALSE,
+    motivo_anulacion TEXT,
+    anulado_por INT REFERENCES usuarios(id),
+    anulado_en TIMESTAMP,
+    CONSTRAINT egresos_tipo_valido CHECK (tipo IN ('coordinador','insumo','otro')),
+    CONSTRAINT egresos_medio_valido CHECK (medio IN ('efectivo','transferencia','mercado_pago','tarjeta')),
+    CONSTRAINT egresos_monto_valido CHECK (monto > 0),
+    CONSTRAINT egresos_coordinador CHECK (tipo <> 'coordinador' OR coordinador_id IS NOT NULL)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_egresos_fecha ON egresos (fecha)`,
+  // A un coordinador se le paga una sola vez por evento
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_egresos_coordinador_evento
+   ON egresos (reserva_id, coordinador_id) WHERE tipo = 'coordinador' AND NOT anulado AND reserva_id IS NOT NULL`
 ];
 
 // Crea (o completa) todas las tablas del sistema

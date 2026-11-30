@@ -256,7 +256,7 @@ async function sembrarSistema() {
           excedente_personas: excedente, monto_excedente: montoExcedente, monto_adicionales: totalConsumos, total,
           total_pagado: total, saldo: 0, emitida_por: usuarios.encargado
         }]);
-        historial.push(['liquidacion', usuarios.encargado, `Liquidación final emitida por $${total.toLocaleString('es-AR')}. Evento cerrado.`]);
+        historial.push(['liquidacion', usuarios.encargado, `Liquidación final emitida por $${total.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Evento cerrado.`]);
       }
 
       for (const pago of pagos) {

@@ -67,10 +67,18 @@ const catalogoModelo = {
   },
 
   async guardarAdicional(id, datos, bd = conexion) {
-    const parametros = [datos.nombre, datos.precio, datos.unidad || 'unidad', datos.activo];
+    const parametros = [
+      datos.nombre, datos.precio, datos.unidad || 'unidad', datos.activo,
+      datos.modalidad_cobro, datos.cantidad_minima, datos.anticipacion_horas, datos.anulable
+    ];
     const resultado = id
-      ? await bd.query('UPDATE adicionales SET nombre = $1, precio = $2, unidad = $3, activo = $4 WHERE id = $5 RETURNING *', [...parametros, id])
-      : await bd.query('INSERT INTO adicionales (nombre, precio, unidad, activo) VALUES ($1, $2, $3, $4) RETURNING *', parametros);
+      ? await bd.query(`
+          UPDATE adicionales SET nombre = $1, precio = $2, unidad = $3, activo = $4,
+                 modalidad_cobro = $5, cantidad_minima = $6, anticipacion_horas = $7, anulable = $8
+          WHERE id = $9 RETURNING *`, [...parametros, id])
+      : await bd.query(`
+          INSERT INTO adicionales (nombre, precio, unidad, activo, modalidad_cobro, cantidad_minima, anticipacion_horas, anulable)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`, parametros);
     return resultado.rows[0];
   },
 
@@ -80,6 +88,11 @@ const catalogoModelo = {
       SELECT * FROM insumos WHERE NOT $1::boolean OR activo ORDER BY nombre
     `, [soloActivos]);
     return resultado.rows;
+  },
+
+  async obtenerInsumo(id, bd = conexion) {
+    const resultado = await bd.query('SELECT * FROM insumos WHERE id = $1', [id]);
+    return resultado.rows[0];
   },
 
   async guardarInsumo(id, datos, bd = conexion) {

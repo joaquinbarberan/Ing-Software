@@ -14,9 +14,46 @@ const ACCIONES_HISTORIAL = {
   alta: 'Alta', modificacion: 'Modificación', cancelacion: 'Cancelación', expiracion: 'Expiración automática',
   confirmacion: 'Confirmación', pago: 'Pago', anulacion_pago: 'Anulación de pago', habilitacion: 'Evento habilitado',
   asistentes: 'Asistentes', consumo: 'Consumo', anulacion_consumo: 'Anulación de consumo', coordinador: 'Coordinadores',
-  insumos: 'Insumos', liquidacion: 'Liquidación', correo: 'Correo al cliente', comprobante_pdf: 'Comprobante PDF', link_mercadopago: 'Link de Mercado Pago', aviso: 'Aviso',
+  insumos: 'Insumos', adicional: 'Adicionales', egreso: 'Egreso de caja', liquidacion: 'Liquidación', correo: 'Correo al cliente', comprobante_pdf: 'Comprobante PDF', link_mercadopago: 'Link de Mercado Pago', aviso: 'Aviso',
   solicitud_web: 'Reserva desde la web', reactivacion: 'Reactivación'
 };
+
+// Adicionales contratados antes del evento (forman parte del presupuesto)
+function seccionAdicionales(r, puedeEditar) {
+  const lineas = r.adicionales_contratados || [];
+  const total = lineas.reduce((suma, a) => suma + Number(a.subtotal), 0);
+  const puedeCargar = puedeEditar && catalogoActivo.length > 0;
+  if (!lineas.length && !puedeCargar) return '';
+  return `
+    <section class="tarjeta">
+      <h2>Adicionales contratados</h2>
+      ${lineas.length === 0 ? '<p class="nota">Sin adicionales contratados.</p>' : `
+      <div class="tabla-desplazable"><table class="tabla tabla-compacta">
+        <thead><tr><th>Adicional</th><th class="numero">Cantidad</th><th class="numero">Precio unitario</th><th class="numero">Subtotal</th><th></th></tr></thead>
+        <tbody>${lineas.map(a => `
+          <tr>
+            <td>${esc(a.nombre)}${a.modalidad_cobro === 'por_evento' ? ' <span class="nota">por evento</span>' : ''}</td>
+            <td class="numero">${Number(a.cantidad)} ${a.modalidad_cobro === 'por_evento' ? '' : esc(a.unidad)}</td>
+            <td class="numero">${pesos(a.precio_unitario)}</td>
+            <td class="numero">${pesos(a.subtotal)}</td>
+            <td>${puedeEditar && (a.anulable || puede('administracion')) ? `<button class="boton-texto" data-quitar-adicional="${a.id}">Quitar</button>` : ''}</td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot><tr><td colspan="3"><strong>Total adicionales</strong></td><td class="numero"><strong>${pesos(total)}</strong></td><td></td></tr></tfoot>
+      </table></div>
+      <p class="nota">Ya están incluidos en el importe estimado y en la seña.</p>`}
+      ${puedeCargar ? `
+        <form class="formulario-linea" id="form-adicional">
+          <label class="campo"><span>Adicional</span>
+            <select name="adicional_id">${catalogoActivo.map(a => `<option value="${a.id}">${esc(a.nombre)} — ${pesos(a.precio)}${a.modalidad_cobro === 'por_evento' ? ' / evento' : ` / ${esc(a.unidad)}`}</option>`).join('')}</select>
+          </label>
+          <label class="campo"><span>Cantidad</span><input type="number" name="cantidad" min="1" step="1" value="1" inputmode="numeric"></label>
+          <button class="boton boton-secundario" type="submit">Agregar</button>
+        </form>
+        <p class="nota" id="nota-adicional"></p>` : ''}
+    </section>`;
+}
+let catalogoActivo = [];
 
 export default async function vistaReserva(contenedor, { partes, parametros }) {
   const id = Number(partes[0]);
@@ -26,11 +63,14 @@ export default async function vistaReserva(contenedor, { partes, parametros }) {
   let mercadoPagoActivo = false;
   let salas = [];
   let coordinadores = [];
+  let catalogoAdicionales = [];
 
   async function cargar() {
     try {
       [reserva, salas] = await Promise.all([api.get(`/reservas/${id}`), api.get('/salas')]);
       if (puede('administracion')) coordinadores = await api.get('/catalogos/coordinadores?activos=true');
+      if (puede('ventas', 'administracion')) catalogoAdicionales = await api.get('/catalogos/adicionales?activos=true');
+      catalogoActivo = catalogoAdicionales;
       mercadoPagoActivo = (await api.get('/mercadopago/estado').catch(() => ({}))).configurado === true;
     } catch (error) {
       return panelError(contenedor, error, cargar);
@@ -82,7 +122,7 @@ export default async function vistaReserva(contenedor, { partes, parametros }) {
               ${puedeEditar
                 ? htmlSelectorHorarios({ horaInicio: r.hora_inicio, horaFin: r.hora_fin })
                 : `<input type="hidden" name="hora_inicio" value="${r.hora_inicio}"><input type="hidden" name="hora_fin" value="${r.hora_fin}">`}
-              ${r.paquete_personalizado ? `<label class="campo"><span>Importe del paquete personalizado</span><input type="number" name="importe_manual" value="${r.importe_estimado}" ${puede('administracion') ? '' : 'readonly'}></label>` : ''}
+              ${r.paquete_personalizado ? `<label class="campo"><span>Importe del paquete personalizado</span><input type="number" class="importe" step="0.01" min="0.01" name="importe_manual" value="${Number(r.importe_estimado).toFixed(2)}" ${puede('administracion') ? '' : 'readonly'}></label>` : ''}
               <label class="campo"><span>Observaciones</span><input name="observaciones" value="${esc(r.observaciones || '')}" maxlength="500"></label>
               ${puedeEditar ? `
                 <label class="campo"><span>Motivo del cambio <em>(opcional, queda en el historial)</em></span><input name="motivo" maxlength="200"></label>
@@ -92,8 +132,8 @@ export default async function vistaReserva(contenedor, { partes, parametros }) {
           <div id="error-modificar"></div>
           <dl class="datos">
             <dt>Paquete</dt><dd>${esc(r.paquete_nombre)}</dd>
-            <dt>Importe estimado</dt><dd>${pesos(r.importe_estimado)}</dd>
-            <dt>Seña requerida</dt><dd>${pesos(r.sena_requerida)}</dd>
+            <dt>Importe estimado</dt><dd class="numero">${pesos(r.importe_estimado)}</dd>
+            <dt>Seña requerida</dt><dd class="numero">${pesos(r.sena_requerida)}</dd>
             <dt>Capacidad de la sala</dt><dd>${sala ? sala.capacidad_ninos + sala.capacidad_adultos : '—'} personas</dd>
             <dt>Alta</dt><dd>${fechaHora(r.fecha_alta)} por ${esc(r.creado_por_usuario || '—')}</dd>
           </dl>
@@ -113,6 +153,8 @@ export default async function vistaReserva(contenedor, { partes, parametros }) {
           <div class="acciones" id="acciones-caja"></div>
         </section>
       </div>
+
+      ${seccionAdicionales(r, puedeEditar)}
 
       <section class="tarjeta">
         <h2>Pagos</h2>
@@ -324,6 +366,36 @@ export default async function vistaReserva(contenedor, { partes, parametros }) {
     // --- Evento del día (M3) ---
     seccionEvento(contenedor.querySelector('#seccion-evento'), r, actualizar);
 
+    // --- Adicionales contratados ---
+    const formAdicional = contenedor.querySelector('#form-adicional');
+    if (formAdicional) {
+      const ajustarCantidad = () => {
+        const elegido = catalogoAdicionales.find(a => a.id === Number(formAdicional.adicional_id.value));
+        if (!elegido) return;
+        const porEvento = elegido.modalidad_cobro === 'por_evento';
+        const minimo = Number(elegido.cantidad_minima) || 1;
+        formAdicional.cantidad.min = porEvento ? 1 : minimo;
+        formAdicional.cantidad.disabled = porEvento;
+        if (porEvento || Number(formAdicional.cantidad.value) < minimo) formAdicional.cantidad.value = porEvento ? 1 : minimo;
+        contenedor.querySelector('#nota-adicional').textContent = porEvento
+          ? `Precio fijo por evento: ${pesos(elegido.precio)}. Encargar con ${elegido.anticipacion_horas} h de anticipación.`
+          : `${pesos(elegido.precio)} por ${elegido.unidad}${minimo > 1 ? `, mínimo ${minimo}` : ''}. Encargar con ${elegido.anticipacion_horas} h de anticipación.`;
+      };
+      formAdicional.adicional_id.addEventListener('change', ajustarCantidad);
+      ajustarCantidad();
+      formAdicional.addEventListener('submit', (evento) => {
+        evento.preventDefault();
+        const datos = { adicional_id: formAdicional.adicional_id.value, cantidad: formAdicional.cantidad.value || 1 };
+        ejecutar(formAdicional.querySelector('[type=submit]'), () => api.post(`/reservas/${r.id}/adicionales`, datos),
+          'Adicional agregado. Se actualizaron el presupuesto y la seña.');
+      });
+    }
+    contenedor.querySelectorAll('[data-quitar-adicional]').forEach(boton => boton.addEventListener('click', async () => {
+      const ok = await confirmar({ titulo: 'Quitar adicional', mensaje: 'Se descuenta del presupuesto y se recalcula la seña. Queda registrado en el historial.', textoBoton: 'Quitar', peligro: true });
+      if (!ok) return;
+      ejecutar(null, () => api.delete(`/adicionales-contratados/${boton.dataset.quitarAdicional}`), 'Adicional quitado.');
+    }));
+
     // --- Coordinadores e insumos ---
     contenedor.querySelector('#form-coordinador')?.addEventListener('submit', (evento) => {
       evento.preventDefault();
@@ -340,7 +412,7 @@ export default async function vistaReserva(contenedor, { partes, parametros }) {
         titulo: 'Registrar recepción del insumo',
         contenido: `
           <form class="formulario">
-            <label class="campo"><span>Costo real</span><input type="number" name="costo_real" min="0" step="1" value="${boton.dataset.costo}" required></label>
+            <label class="campo"><span>Costo real</span><input type="number" class="importe" name="costo_real" min="0" step="0.01" value="${Number(boton.dataset.costo).toFixed(2)}" required></label>
             <div class="acciones"><button type="button" class="boton boton-secundario" data-cerrar>Cancelar</button><button class="boton boton-primario" type="submit">Registrar</button></div>
           </form>`
       });

@@ -71,7 +71,7 @@ export default async function vistaNuevaReserva(contenedor, { parametros }) {
           </div>
           ${htmlSelectorHorarios()}
           <p id="estado-franja" class="estado-franja"></p>
-          <label class="campo" id="campo-importe" hidden><span>Importe del paquete personalizado</span><input type="number" name="importe_manual" min="1" step="100"></label>
+          <label class="campo" id="campo-importe" hidden><span>Importe del paquete personalizado</span><input type="number" class="importe" name="importe_manual" min="0.01" step="0.01"></label>
           <label class="campo"><span>Observaciones</span><input name="observaciones" placeholder="Temática: superhéroes" maxlength="500"></label>
         </section>
       </div>

@@ -17,7 +17,8 @@ function nombreSala(nombre) {
 
 function pesos(monto) {
     return '$' + Number(monto || 0).toLocaleString('es-AR', {
-        maximumFractionDigits: 0
+        minimumFractionDigits: 2,
+    maximumFractionDigits: 2
     });
 }
 

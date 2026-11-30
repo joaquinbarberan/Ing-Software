@@ -17,31 +17,53 @@ const CATALOGOS = {
     ],
     campos: [
       ['nombre', 'Nombre', 'text'], ['descripcion', 'Descripción', 'text'],
-      ['precio_base', 'Precio base', 'number'], ['personas_incluidas', 'Personas incluidas', 'number'],
-      ['duracion_horas', 'Duración (horas)', 'number'], ['tarifa_excedente', 'Tarifa por persona excedente', 'number'],
+      ['precio_base', 'Precio base', 'importe'], ['personas_incluidas', 'Personas incluidas', 'number'],
+      ['duracion_horas', 'Duración (horas)', 'number'], ['tarifa_excedente', 'Tarifa por persona excedente', 'importe'],
       ['es_personalizado', 'Paquete a medida (importe manual, sólo Administración)', 'checkbox']
     ]
   },
   adicionales: {
     titulo: 'Servicios adicionales', ruta: '/catalogos/adicionales', singular: 'adicional',
-    columnas: [['Nombre', a => esc(a.nombre)], ['Precio', a => pesos(a.precio), 'numero'], ['Unidad', a => esc(a.unidad)]],
-    campos: [['nombre', 'Nombre', 'text'], ['precio', 'Precio', 'number'], ['unidad', 'Unidad (hora, porción, unidad...)', 'text']]
+    columnas: [
+      ['Nombre', a => esc(a.nombre)],
+      ['Precio', a => pesos(a.precio), 'numero'],
+      ['Cobro', a => a.modalidad_cobro === 'por_evento' ? 'Fijo por evento' : `Por ${esc(a.unidad)}${Number(a.cantidad_minima) > 1 ? ` · mín. ${Number(a.cantidad_minima)}` : ''}`],
+      ['Anticipación', a => `${a.anticipacion_horas} h`, 'numero'],
+      ['Se puede quitar', a => a.anulable ? 'Sí' : 'No']
+    ],
+    campos: [
+      ['nombre', 'Nombre', 'text'], ['precio', 'Precio', 'importe'],
+      ['unidad', 'Unidad (hora, porción, unidad...)', 'text'],
+      ['modalidad_cobro', 'Cómo se cobra', 'select', [['cantidad', 'Por cantidad (precio × unidades)'], ['por_evento', 'Precio fijo por evento']]],
+      ['cantidad_minima', 'Cantidad mínima', 'entero'],
+      ['anticipacion_horas', 'Anticipación para encargarlo (horas)', 'entero'],
+      ['anulable', 'Se puede quitar después de contratado', 'checkbox']
+    ]
   },
   insumos: {
     titulo: 'Insumos', ruta: '/catalogos/insumos', singular: 'insumo',
     columnas: [['Nombre', i => esc(i.nombre)], ['Unidad', i => esc(i.unidad)], ['Costo unitario', i => pesos(i.costo_unitario), 'numero']],
-    campos: [['nombre', 'Nombre', 'text'], ['unidad', 'Unidad', 'text'], ['costo_unitario', 'Costo unitario de referencia', 'number']]
+    campos: [['nombre', 'Nombre', 'text'], ['unidad', 'Unidad', 'text'], ['costo_unitario', 'Costo unitario de referencia', 'importe']]
   },
   coordinadores: {
     titulo: 'Coordinadores', ruta: '/catalogos/coordinadores', singular: 'coordinador',
     columnas: [['Nombre', c => esc(c.nombre)], ['Teléfono', c => esc(c.telefono || '')], ['Tarifa por hora', c => pesos(c.tarifa_hora), 'numero']],
-    campos: [['nombre', 'Nombre y apellido', 'text'], ['telefono', 'Teléfono (WhatsApp)', 'tel'], ['tarifa_hora', 'Tarifa por hora', 'number']]
+    campos: [['nombre', 'Nombre y apellido', 'text'], ['telefono', 'Teléfono (WhatsApp)', 'tel'], ['tarifa_hora', 'Tarifa por hora', 'importe']]
   }
 };
 
-function campoHtml([nombre, etiqueta, tipo], valor) {
+function campoHtml([nombre, etiqueta, tipo, opciones], valor) {
+  if (tipo === 'select') {
+    return `<label class="campo"><span>${etiqueta}</span><select name="${nombre}">${opciones.map(([v, t]) => `<option value="${v}" ${v === valor ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  }
+  if (tipo === 'entero') {
+    return `<label class="campo"><span>${etiqueta}</span><input type="number" name="${nombre}" value="${esc(valor ?? '')}" min="0" step="1" inputmode="numeric"></label>`;
+  }
   if (tipo === 'checkbox') {
     return `<label class="campo-check"><input type="checkbox" name="${nombre}" ${valor ? 'checked' : ''}> ${etiqueta}</label>`;
+  }
+  if (tipo === 'importe') {
+    return `<label class="campo"><span>${etiqueta}</span><input type="number" class="importe" name="${nombre}" value="${esc(valor ?? '')}" min="0" step="0.01"></label>`;
   }
   return `<label class="campo"><span>${etiqueta}</span><input type="${tipo}" name="${nombre}" value="${esc(valor ?? '')}" ${tipo === 'number' ? 'min="0" step="any"' : ''} ${nombre === 'nombre' ? 'required' : ''}></label>`;
 }

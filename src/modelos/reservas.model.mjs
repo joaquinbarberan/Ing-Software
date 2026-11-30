@@ -196,6 +196,13 @@ const reservaModelo = {
     ]);
   },
 
+  // Cambia el presupuesto (por ejemplo, al sumar o quitar un adicional contratado)
+  async actualizarImporte(id, importeEstimado, senaRequerida, bd = conexion) {
+    await bd.query(`
+      UPDATE reservas SET importe_estimado = $1, sena_requerida = $2, actualizado_en = NOW() WHERE id = $3
+    `, [importeEstimado, senaRequerida, id]);
+  },
+
   async cambiarEstado(id, estado, bd = conexion) {
     await bd.query('UPDATE reservas SET estado = $1, actualizado_en = NOW() WHERE id = $2', [estado, id]);
   },

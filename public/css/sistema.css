@@ -474,7 +474,9 @@ fieldset:disabled input, fieldset:disabled select { background: #faf7f3; color: 
 .tabla-compacta th, .tabla-compacta td { padding: 6px 8px; font-size: 0.9rem; }
 .tabla-clic tbody tr { cursor: pointer; }
 .tabla-clic tbody tr:hover, .tabla-clic tbody tr:focus { background: var(--marca-claro); outline: none; }
-.numero { text-align: right !important; white-space: nowrap; }
+.numero { text-align: right !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Los campos donde se escribe un importe también se alinean a la derecha */
+input.importe { text-align: right; font-variant-numeric: tabular-nums; }
 .fila-destacada { background: #fffbea; }
 .fila-anulada td, .fila-anulada > span:first-child { text-decoration: line-through; color: var(--texto-suave); }
 .fila-anulada td:last-child { text-decoration: none; }

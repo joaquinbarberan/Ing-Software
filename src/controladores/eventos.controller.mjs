@@ -5,7 +5,8 @@ import catalogoModelo from '../modelos/catalogos.model.mjs';
 import { detalleReserva } from './agenda.controller.mjs';
 import { ESTADOS_TERMINALES } from '../bd/esquema.mjs';
 import { ErrorNegocio, manejar, entero, importe, hoy, REGEX_FECHA } from '../utilidades/errores.mjs';
-import { redondear } from '../utilidades/calculos.mjs';
+import { redondear, senaPara, formatoPesos } from '../utilidades/calculos.mjs';
+import { tienePermiso } from '../middleware/permisos.mjs';
 
 // Controlador del módulo M3 — Gestión de Evento
 // CU-07 Habilitar evento del día · CU-08 Registrar asistentes reales · CU-09 Registrar consumos adicionales
@@ -32,7 +33,80 @@ async function reservaNoTerminal(id) {
   return reserva;
 }
 
+// Sólo se tocan los adicionales de una reserva que todavía se puede modificar
+async function reservaModificable(id, bd) {
+  await bd.query('SELECT id FROM reservas WHERE id = $1 FOR UPDATE', [id]);
+  const reserva = await reservaModelo.obtenerPorId(id, bd);
+  if (!reserva) throw new ErrorNegocio(404, 'La reserva no existe.');
+  if (!['presenada', 'confirmada'].includes(reserva.estado)) {
+    throw new ErrorNegocio(409, 'Los adicionales se cargan antes del evento. Lo que se consuma el día del evento va en la comanda.');
+  }
+  return reserva;
+}
+
+// Horas que faltan para el evento (hora de Córdoba, UTC-3)
+function horasParaElEvento(reserva) {
+  return (Date.parse(`${reserva.fecha}T${reserva.hora_inicio}:00-03:00`) - Date.now()) / 3600000;
+}
+
 const eventoControlador = {
+
+  // Adicionales contratados: suman al presupuesto de la reserva y recalculan la seña
+  // POST /api/v1/reservas/:id/adicionales   { adicional_id, cantidad }
+  agregarAdicional: manejar(async (peticion, respuesta) => {
+    const id = entero(peticion.params.id);
+    const usuario = peticion.usuario;
+    const adicional = await catalogoModelo.obtenerAdicional(entero(peticion.body.adicional_id));
+    if (!adicional || !adicional.activo) throw new ErrorNegocio(400, 'Elegí un adicional disponible.');
+
+    const porEvento = adicional.modalidad_cobro === 'por_evento';
+    const minimo = Number(adicional.cantidad_minima) || 1;
+    const cantidad = porEvento ? 1 : Number(peticion.body.cantidad);
+    if (!porEvento && (!Number.isInteger(cantidad) || cantidad < minimo || cantidad > 1000)) {
+      throw new ErrorNegocio(400, `${adicional.nombre}: ingresá una cantidad entera${minimo > 1 ? ` de al menos ${minimo}` : ''}.`);
+    }
+
+    await enTransaccion(async (bd) => {
+      const reserva = await reservaModificable(id, bd);
+      const anticipacion = Number(adicional.anticipacion_horas) || 0;
+      // Administración puede cargarlo fuera de término (por ejemplo, si el proveedor lo confirma igual)
+      if (horasParaElEvento(reserva) < anticipacion && !tienePermiso(usuario, 'administracion')) {
+        throw new ErrorNegocio(409, `${adicional.nombre} se encarga con ${anticipacion} horas de anticipación. Fuera de ese plazo sólo puede cargarlo Administración.`);
+      }
+      const precio = Number(adicional.precio);
+      const subtotal = redondear(precio * cantidad);
+      await eventoModelo.crearContratado({
+        reserva_id: id, adicional_id: adicional.id, nombre: adicional.nombre, unidad: adicional.unidad,
+        modalidad_cobro: porEvento ? 'por_evento' : 'cantidad', cantidad, precio_unitario: precio, subtotal,
+        anticipacion_horas: anticipacion, anulable: adicional.anulable
+      }, bd);
+      const importeNuevo = redondear(Number(reserva.importe_estimado) + subtotal);
+      await reservaModelo.actualizarImporte(id, importeNuevo, senaPara(importeNuevo), bd);
+      await reservaModelo.registrarHistorial(id, usuario.id, 'adicional',
+        `Adicional contratado: ${cantidad} × ${adicional.nombre} (${formatoPesos(subtotal)}). Presupuesto ${formatoPesos(reserva.importe_estimado)} a ${formatoPesos(importeNuevo)}.`, bd);
+    });
+    respuesta.status(201).json(await detalleReserva(id));
+  }),
+
+  // DELETE /api/v1/adicionales-contratados/:id
+  quitarAdicional: manejar(async (peticion, respuesta) => {
+    const usuario = peticion.usuario;
+    const linea = await eventoModelo.obtenerContratado(entero(peticion.params.id));
+    if (!linea || !linea.reserva_id) throw new ErrorNegocio(404, 'El adicional no existe.');
+    // RN: un adicional contratado no se puede quitar, salvo que el catálogo lo permita o lo haga Administración
+    if (!linea.anulable && !tienePermiso(usuario, 'administracion')) {
+      throw new ErrorNegocio(403, `${linea.nombre} no se puede quitar una vez contratado. Si hace falta, lo hace Administración.`);
+    }
+    await enTransaccion(async (bd) => {
+      const reserva = await reservaModificable(linea.reserva_id, bd);
+      await eventoModelo.quitarContratado(linea.id, bd);
+      const importeNuevo = Math.max(0, redondear(Number(reserva.importe_estimado) - Number(linea.subtotal)));
+      await reservaModelo.actualizarImporte(reserva.id, importeNuevo, senaPara(importeNuevo), bd);
+      await reservaModelo.registrarHistorial(reserva.id, usuario.id, 'adicional',
+        `Adicional quitado: ${Number(linea.cantidad)} × ${linea.nombre} (${formatoPesos(linea.subtotal)}). Presupuesto ${formatoPesos(reserva.importe_estimado)} a ${formatoPesos(importeNuevo)}.`, bd);
+    });
+    respuesta.json(await detalleReserva(linea.reserva_id));
+  }),
 
   // Vista del día para el Encargado de Salón
   // GET /api/v1/eventos/dia?fecha=AAAA-MM-DD

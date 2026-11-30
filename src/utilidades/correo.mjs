@@ -32,7 +32,7 @@ function escapar(texto) {
 }
 
 function pesos(monto) {
-  return '$ ' + Number(monto || 0).toLocaleString('es-AR', { maximumFractionDigits: 0 });
+  return '$ ' + Number(monto || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 // '2026-11-15' -> 'domingo 15 de noviembre de 2026'

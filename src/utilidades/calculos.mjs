@@ -7,6 +7,11 @@ export const PORCENTAJE_SENA = 0.30;
 export const HORA_APERTURA = '09:00';
 export const HORA_CIERRE = '23:00';
 
+// Importe en pesos, siempre con dos decimales: 1234.5 -> '$ 1.234,50'
+export function formatoPesos(monto) {
+  return '$ ' + Number(monto || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 export function redondear(monto) {
   return Math.round(monto * 100) / 100;
 }

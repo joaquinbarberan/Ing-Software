@@ -10,9 +10,9 @@ export function tablaCuenta(reserva) {
   const hayEvento = !!reserva.evento;
   return `
     <table class="tabla-cuenta">
-      <tr><td>Presupuesto (${cuenta.personas_contratadas} personas)</td><td class="numero">${pesos(cuenta.presupuesto)}</td></tr>
+      <tr><td>Presupuesto (${cuenta.personas_contratadas} personas${(reserva.adicionales_contratados || []).length ? ', incluye adicionales contratados' : ''})</td><td class="numero">${pesos(cuenta.presupuesto)}</td></tr>
       <tr class="${hayEvento ? '' : 'fila-tenue'}"><td>Excedente${hayEvento ? ` (${cuenta.excedente_personas} pers. sobre ${cuenta.asistentes_reales} asistentes)` : ' (se calcula el día del evento)'}</td><td class="numero">${pesos(cuenta.monto_excedente)}</td></tr>
-      <tr class="${hayEvento ? '' : 'fila-tenue'}"><td>Consumos adicionales</td><td class="numero">${pesos(cuenta.monto_adicionales)}</td></tr>
+      <tr class="${hayEvento ? '' : 'fila-tenue'}"><td>Consumos del día del evento</td><td class="numero">${pesos(cuenta.monto_adicionales)}</td></tr>
       <tr class="fila-total"><td>Total</td><td class="numero">${pesos(cuenta.total)}</td></tr>
       <tr><td>Pagos realizados</td><td class="numero">− ${pesos(cuenta.total_pagado)}</td></tr>
       <tr class="fila-saldo ${cuenta.saldo > 0 ? 'saldo-pendiente' : 'saldo-cero'}"><td>${cuenta.saldo < 0 ? 'Saldo a favor del cliente' : 'Saldo a cobrar'}</td><td class="numero">${pesos(Math.abs(cuenta.saldo))}</td></tr>
@@ -26,7 +26,7 @@ export function formularioPago(reserva, tipoInicial, alTerminar) {
   const senaPendiente = Math.max(0, Number(reserva.sena_requerida) - reserva.cuenta.total_pagado);
   const tipos = reserva.estado === 'presenada' ? ['sena'] : reserva.estado === 'realizada' ? ['ajuste'] : ['parcial', 'saldo'];
   const tipo = tipos.includes(tipoInicial) ? tipoInicial : tipos[0];
-  const montoSugerido = tipo === 'sena' ? senaPendiente : tipo === 'ajuste' ? '' : saldo;
+  const montoSugerido = tipo === 'ajuste' ? '' : Number(tipo === 'sena' ? senaPendiente : saldo).toFixed(2);
 
   const { cuerpo, cerrar } = abrirModal({
     titulo: tipo === 'ajuste' ? 'Registrar ajuste' : tipo === 'sena' ? 'Registrar seña' : 'Registrar pago',
@@ -39,7 +39,7 @@ export function formularioPago(reserva, tipoInicial, alTerminar) {
             <select name="tipo">${tipos.map(t => `<option value="${t}" ${t === tipo ? 'selected' : ''}>${TIPOS_PAGO[t]}</option>`).join('')}</select>
           </label>
           <label class="campo"><span>Monto${tipo === 'ajuste' ? ' (negativo para devolver)' : ''}</span>
-            <input type="number" name="monto" step="1" ${tipo === 'ajuste' ? '' : 'min="1"'} value="${montoSugerido}" required>
+            <input type="number" class="importe" name="monto" step="0.01" ${tipo === 'ajuste' ? '' : 'min="1"'} value="${montoSugerido}" required>
           </label>
           <label class="campo"><span>Medio de pago</span>
             <select name="medio">${Object.entries(MEDIOS).map(([valor, texto]) => `<option value="${valor}">${texto}</option>`).join('')}</select>
@@ -69,7 +69,7 @@ export function formularioPago(reserva, tipoInicial, alTerminar) {
   };
   formulario.medio.addEventListener('change', actualizarNota);
   formulario.tipo.addEventListener('change', () => {
-    if (formulario.tipo.value === 'saldo') formulario.monto.value = saldo;
+    if (formulario.tipo.value === 'saldo') formulario.monto.value = Number(saldo).toFixed(2);
   });
   actualizarNota();
   cuerpo.querySelector('[data-cerrar]').addEventListener('click', cerrar);

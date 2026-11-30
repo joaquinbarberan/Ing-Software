@@ -71,6 +71,34 @@ const eventoModelo = {
     return resultado.rows[0].total;
   },
 
+  // --- ADICIONALES CONTRATADOS (forman parte del presupuesto de la reserva) ---
+  async obtenerContratado(id, bd = conexion) {
+    const resultado = await bd.query('SELECT * FROM adicionales_contratados WHERE id = $1', [id]);
+    return resultado.rows[0];
+  },
+
+  async crearContratado(datos, bd = conexion) {
+    const resultado = await bd.query(`
+      INSERT INTO adicionales_contratados (reserva_id, adicional_id, nombre, unidad, modalidad_cobro, cantidad,
+                                           precio_unitario, subtotal, anticipacion_horas, anulable)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *
+    `, [datos.reserva_id, datos.adicional_id, datos.nombre, datos.unidad, datos.modalidad_cobro, datos.cantidad,
+        datos.precio_unitario, datos.subtotal, datos.anticipacion_horas, datos.anulable]);
+    return resultado.rows[0];
+  },
+
+  async quitarContratado(id, bd = conexion) {
+    const resultado = await bd.query('DELETE FROM adicionales_contratados WHERE id = $1 RETURNING *', [id]);
+    return resultado.rows[0];
+  },
+
+  async totalContratados(reservaId, bd = conexion) {
+    const resultado = await bd.query(`
+      SELECT COALESCE(SUM(subtotal), 0)::numeric AS total FROM adicionales_contratados WHERE reserva_id = $1
+    `, [reservaId]);
+    return Number(resultado.rows[0].total);
+  },
+
   // --- COORDINADORES ASIGNADOS ---
   async listarAsignaciones(reservaId, bd = conexion) {
     const resultado = await bd.query(`
