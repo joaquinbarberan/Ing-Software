@@ -5,6 +5,50 @@ Las entradas más nuevas van arriba.
 
 ---
 
+## 14/12/2026 · Seguridad del acceso: límite de intentos y corte de sesión
+
+**Autor:** Lucas Bossi (con asistencia de IA: Claude)
+**Módulo del informe:** Seguridad y Usuarios
+**Requerimientos relacionados:** RF12, RNF05 (seguridad: acceso por usuario y contraseña, permisos por perfil)
+
+### Qué se cambió
+
+- **Límite de intentos de inicio de sesión.** Después de **5 contraseñas incorrectas seguidas**, ese usuario queda **bloqueado 15 minutos** y la pantalla de ingreso lo avisa. Mientras está bloqueado no entra ni con la contraseña correcta, así nadie puede probar contraseñas al azar.
+  - El bloqueo se guarda en la base de datos, por eso funciona aunque Vercel atienda cada pedido con un servidor distinto.
+  - Se desbloquea solo a los 15 minutos, o antes si Gerencia le cambia la contraseña desde *Configuración → Usuarios*.
+  - El mensaje de error es el mismo para un usuario que no existe, así no se puede averiguar qué usuarios hay.
+- **Corte de sesión al instante.** Antes, si Gerencia desactivaba a un empleado, su sesión seguía andando hasta 8 horas. Ahora el sistema revisa en cada pedido que el usuario siga activo:
+  - **Usuario desactivado:** sus sesiones abiertas se cortan en el acto.
+  - **Gerencia le cambia la contraseña:** se cortan todas sus sesiones abiertas.
+  - **El usuario cambia su propia contraseña:** sigue conectado en ese dispositivo y se cierran las sesiones de los otros.
+  - **Cambio de perfil** (por ejemplo, de Ventas a Administración): los permisos nuevos se aplican en el momento, sin volver a iniciar sesión.
+- Las sesiones abiertas antes de este cambio siguen valiendo: al publicarlo no se le cierra la sesión a nadie.
+
+### Archivos
+
+| Archivo | Cambio |
+| --- | --- |
+| `src/middleware/autenticacion.mjs` | En cada pedido verifica en la base que el usuario siga activo y que su sesión siga vigente. Toma el perfil actualizado. |
+| `src/controladores/usuarios.controller.mjs` | Bloqueo por intentos fallidos. Al desactivar o cambiar la contraseña se cortan las sesiones. |
+| `src/modelos/usuarios.model.mjs` | Consultas nuevas: datos de sesión, intentos fallidos, cierre de sesiones. |
+| `src/bd/esquema.mjs` | Columnas nuevas en `usuarios`: `intentos_fallidos`, `bloqueado_hasta`, `version_sesion`. Se crean solas al arrancar. |
+
+### Pruebas realizadas
+
+| Caso | Resultado |
+| --- | --- |
+| 5 contraseñas incorrectas | En el 5.º intento: "Demasiados intentos fallidos. Probá de nuevo en 15 minutos…" |
+| Contraseña correcta estando bloqueado | Sigue bloqueado |
+| Otro usuario mientras uno está bloqueado | Entra normal |
+| Gerencia cambia la contraseña del bloqueado | Se desbloquea y entra con la nueva |
+| Gerencia desactiva un usuario con la sesión abierta | Su siguiente pedido responde "Tu sesión ya no es válida" |
+| Cambio de perfil Ventas → Gerencia → Ventas con la misma sesión | Reportes: 403 → 200 → 403 |
+| Cambio de la propia contraseña | Este dispositivo sigue conectado; el otro queda afuera |
+| Sesión iniciada antes del cambio | Sigue valiendo |
+| Las 10 pantallas principales con los 4 perfiles | Sin errores |
+
+---
+
 ## 14/12/2026 · Acceso del personal en el menú y pruebas de Mercado Pago
 
 **Autor:** Lucas Bossi (con asistencia de IA: Claude)

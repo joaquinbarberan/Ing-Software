@@ -45,6 +45,12 @@ const sentencias = [
   `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS nombre VARCHAR(150)`,
   `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS perfil VARCHAR(20) NOT NULL DEFAULT 'gerencia'`,
   `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE`,
+  // Seguridad del acceso (RNF05): bloqueo tras intentos fallidos y corte de sesiones abiertas.
+  // version_sesion viaja en el token: al desactivar un usuario o cambiarle la contraseña se incrementa
+  // y las sesiones que tenía abiertas dejan de valer en el acto.
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_fallidos INT NOT NULL DEFAULT 0`,
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_hasta TIMESTAMP`,
+  `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS version_sesion INT NOT NULL DEFAULT 0`,
 
   // --- M1: SALAS (ya existía para el sitio público) ---
   `CREATE TABLE IF NOT EXISTS salas (

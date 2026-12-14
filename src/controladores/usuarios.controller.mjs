@@ -9,6 +9,39 @@ const CLAVE_SECRETA = process.env.JWT_SECRETO;
 
 const LARGO_MINIMO_CONTRASENA = 8;
 
+// Protección contra quien prueba contraseñas al azar (RNF05): después de 5 intentos fallidos
+// seguidos, el usuario queda bloqueado 15 minutos. Se guarda en la base, así funciona igual
+// aunque Vercel atienda cada pedido con un servidor distinto.
+const MAXIMO_INTENTOS = 5;
+const MINUTOS_BLOQUEO = 15;
+
+function mensajeBloqueo(minutos) {
+  return `Demasiados intentos fallidos. Probá de nuevo en ${minutos} minuto${minutos === 1 ? '' : 's'} ` +
+    'o pedile a Gerencia que te cambie la contraseña.';
+}
+
+// Crea el token de sesión y lo guarda en la cookie. "v" es la versión de sesión del usuario.
+function emitirSesion(respuesta, usuario) {
+  const datosToken = {
+    id: usuario.id,
+    nombre_usuario: usuario.nombre_usuario,
+    nombre: usuario.nombre,
+    perfil: usuario.perfil,
+    v: usuario.version_sesion ?? 0
+  };
+  const token = jwt.sign(datosToken, CLAVE_SECRETA, { expiresIn: '8h' });
+
+  // Guardamos el token en una cookie httpOnly (no accesible desde JavaScript del navegador)
+  respuesta.cookie('token_acceso', token, {
+    httpOnly: true,  // Protege contra ataques XSS
+    sameSite: 'strict', // Protege contra ataques CSRF
+    secure: Boolean(process.env.VERCEL), // En Vercel (HTTPS) la cookie sólo viaja cifrada
+    maxAge: 8 * 60 * 60 * 1000 // 8 horas en milisegundos
+  });
+  const { v, ...publicos } = datosToken;
+  return publicos;
+}
+
 const usuarioControlador = {
 
   // POST /api/v1/usuarios/login
@@ -28,31 +61,23 @@ const usuarioControlador = {
         return respuesta.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
       }
 
-      // 3. Comparamos la contraseña ingresada con el hash guardado en la BD
-      const contrasenaCorrecta = await bcrypt.compare(contrasena, usuario.contrasena_hash);
-      if (!contrasenaCorrecta) {
-        return respuesta.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
+      // 3. Si está bloqueado por intentos fallidos, ni se prueba la contraseña
+      if (usuario.minutos_bloqueo > 0) {
+        return respuesta.status(429).json({ error: mensajeBloqueo(usuario.minutos_bloqueo) });
       }
 
-      // 4. Generamos el token JWT con los datos del usuario (sin la contraseña).
-      // El perfil viaja en el token para que el middleware de permisos lo pueda consultar.
-      const datosToken = {
-        id: usuario.id,
-        nombre_usuario: usuario.nombre_usuario,
-        nombre: usuario.nombre,
-        perfil: usuario.perfil
-      };
-      const token = jwt.sign(datosToken, CLAVE_SECRETA, { expiresIn: '8h' });
+      // 4. Comparamos la contraseña ingresada con el hash guardado en la BD
+      const contrasenaCorrecta = await bcrypt.compare(contrasena, usuario.contrasena_hash);
+      if (!contrasenaCorrecta) {
+        const minutos = await usuarioModelo.registrarIntentoFallido(usuario.id, MAXIMO_INTENTOS, MINUTOS_BLOQUEO);
+        if (minutos > 0) return respuesta.status(429).json({ error: mensajeBloqueo(minutos) });
+        return respuesta.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
+      }
+      if (usuario.intentos_fallidos > 0) await usuarioModelo.limpiarIntentos(usuario.id);
 
-      // 5. Guardamos el token en una cookie httpOnly (no accesible desde JavaScript del navegador)
-      respuesta.cookie('token_acceso', token, {
-        httpOnly: true,  // Protege contra ataques XSS
-        sameSite: 'strict', // Protege contra ataques CSRF
-        secure: Boolean(process.env.VERCEL), // En Vercel (HTTPS) la cookie sólo viaja cifrada
-        maxAge: 8 * 60 * 60 * 1000 // 8 horas en milisegundos
-      });
-
-      respuesta.json({ mensaje: 'Inicio de sesión exitoso.', usuario: datosToken });
+      // 5. Generamos el token JWT (sin la contraseña) y lo guardamos en la cookie
+      const datosUsuario = emitirSesion(respuesta, usuario);
+      respuesta.json({ mensaje: 'Inicio de sesión exitoso.', usuario: datosUsuario });
 
     } catch (error) {
       console.error('Error en login:', error);
@@ -128,6 +153,10 @@ const usuarioControlador = {
       }
       await usuarioModelo.cambiarContrasena(id, await bcrypt.hash(contrasena, 10));
     }
+    // Contraseña nueva o usuario desactivado: se cortan las sesiones que tenía abiertas.
+    // Con contraseña nueva o reactivado, también se le quita un bloqueo por intentos fallidos.
+    if (contrasena || (actual.activo && !activo)) await usuarioModelo.cerrarSesiones(id);
+    if (contrasena || (!actual.activo && activo)) await usuarioModelo.limpiarIntentos(id);
 
     respuesta.json(await usuarioModelo.actualizar(id, { nombre, perfil, activo }));
   }),
@@ -144,7 +173,10 @@ const usuarioControlador = {
       throw new ErrorNegocio(400, 'La contraseña actual no es correcta.');
     }
     await usuarioModelo.cambiarContrasena(usuario.id, await bcrypt.hash(nueva, 10));
-    respuesta.json({ mensaje: 'Contraseña actualizada.' });
+    // Se cierran las sesiones abiertas en otros dispositivos; en éste se emite una sesión nueva
+    usuario.version_sesion = await usuarioModelo.cerrarSesiones(usuario.id);
+    emitirSesion(respuesta, usuario);
+    respuesta.json({ mensaje: 'Contraseña actualizada. Se cerraron las sesiones abiertas en otros dispositivos.' });
   })
 
 };
