@@ -36,6 +36,14 @@ const MAXIMO_PENDIENTES_POR_DNI = 3;
 
 // Pago online de la seña desde la web: cuánto tiempo se guarda el horario y cuántos a la vez por DNI
 const MINUTOS_PARA_PAGAR = 60;
+
+// ===== MODO PRUEBA (TEMPORAL) — BORRAR DESPUÉS DE PROBAR EL PAGO REAL =====
+// Agrega en la pantalla final de la reserva web un botón para pagar una seña de prueba de $100,
+// así se prueba el circuito real de Mercado Pago sin pagar la seña completa.
+// La reserva de prueba queda con seña de $100: al pagarla se confirma sola, como una real.
+const MODO_PRUEBA = true;
+const MONTO_PRUEBA = 100;
+// ===== FIN MODO PRUEBA =====
 const MAXIMO_RETENCIONES_POR_DNI = 2;
 const VENTANA_MS = 10 * 60 * 1000;
 const MAXIMO_POR_VENTANA = 5;
@@ -657,7 +665,7 @@ const solicitudControlador = {
       mensaje: 'Solicitud enviada correctamente.',
       // Si Mercado Pago está configurado, la pantalla final ofrece pagar la seña y confirmar al instante
       pago_online: mercadoPagoConfigurado()
-        ? { token: tokenDePago(id), minutos: MINUTOS_PARA_PAGAR, sena_requerida: senaRequerida }
+        ? { token: tokenDePago(id), minutos: MINUTOS_PARA_PAGAR, sena_requerida: senaRequerida, prueba: MODO_PRUEBA ? MONTO_PRUEBA : null } // MODO PRUEBA: quitar "prueba" 
         : null,
       resumen: {
         sala: sala.nombre,
@@ -737,6 +745,16 @@ const solicitudControlador = {
         nueva = true;
       }
 
+      // ===== MODO PRUEBA (TEMPORAL): la reserva de prueba pasa a tener seña de $100 =====
+      const esPrueba = MODO_PRUEBA && peticion.body?.prueba === true;
+      if (esPrueba && reserva.estado === 'presenada') {
+        await bd.query('UPDATE reservas SET sena_requerida = $2 WHERE id = $1', [reserva.id, MONTO_PRUEBA]);
+        reserva.sena_requerida = MONTO_PRUEBA;
+        await reservaModelo.registrarHistorial(reserva.id, null, 'aviso',
+          `RESERVA DE PRUEBA: seña de ${formatoPesos(MONTO_PRUEBA)} para probar Mercado Pago. Cancelarla después de la prueba.`, bd);
+      }
+      // ===== FIN MODO PRUEBA =====
+
       const monto = Number(reserva.sena_requerida);
       let link;
 
@@ -747,7 +765,7 @@ const solicitudControlador = {
           monto,
           vence: venceDeLaSena(reserva),
           soloPagoInmediato: true,
-          concepto: `Seña reserva N.º ${reserva.id} · Diverty Park · ${reserva.fecha}`
+          concepto: `${esPrueba ? '[PRUEBA] ' : ''}Seña reserva N.º ${reserva.id} · Diverty Park · ${reserva.fecha}` // MODO PRUEBA: quitar el prefijo
         });
       } catch (error) {
         console.error('No se pudo crear el link de pago online:', error.message);

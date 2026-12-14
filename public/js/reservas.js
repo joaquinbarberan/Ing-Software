@@ -1142,6 +1142,8 @@ function mostrarPagoOnline(solicitudId, pago) {
     return;
   }
 
+  $('#rv-pagar-prueba').hidden = !pago.prueba; // MODO PRUEBA (temporal)
+  $('#rv-pagar-prueba').disabled = false; // MODO PRUEBA (temporal)
   $('#rv-pago-monto').textContent = pesos(pago.sena_requerida);
   $('#rv-pago-minutos').textContent = pago.minutos;
   $('#rv-pagar').disabled = false;
@@ -1149,10 +1151,11 @@ function mostrarPagoOnline(solicitudId, pago) {
     'Si preferís pagar de otra forma (transferencia o efectivo), nuestro equipo de ventas te contacta para coordinar la seña.';
 }
 
-async function pagarOnline() {
+async function pagarOnline(prueba = false) { // MODO PRUEBA: el parámetro "prueba" es temporal
   if (!pagoPendiente) return;
 
-  const boton = $('#rv-pagar');
+  const boton = prueba ? $('#rv-pagar-prueba') : $('#rv-pagar');
+  const textoBoton = boton.textContent;
   const error = $('#rv-pago-error');
 
   boton.disabled = true;
@@ -1163,7 +1166,7 @@ async function pagarOnline() {
     const pago = await pedir(`/solicitudes/${pagoPendiente.solicitudId}/pago`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: pagoPendiente.token })
+      body: JSON.stringify({ token: pagoPendiente.token, prueba }) // MODO PRUEBA: quitar "prueba" 
     });
 
     boton.textContent = 'Abriendo Mercado Pago...';
@@ -1172,7 +1175,7 @@ async function pagarOnline() {
   } catch (problema) {
     error.textContent = problema.message;
     error.hidden = false;
-    boton.textContent = 'Pagar la seña con Mercado Pago';
+    boton.textContent = textoBoton;
 
     // Si el horario ya no está o la solicitud ya se gestionó, no tiene sentido reintentar
     boton.disabled = [404, 409].includes(problema.estado);
@@ -1498,7 +1501,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Reiniciar una solicitud.
 
-  $('#rv-pagar').addEventListener('click', pagarOnline);
+  $('#rv-pagar').addEventListener('click', () => pagarOnline());
+  $('#rv-pagar-prueba').addEventListener('click', () => pagarOnline(true)); // MODO PRUEBA (temporal)
 
   $('#rv-otra').addEventListener('click', () => {
     mostrarPagoOnline(null, null);

@@ -912,6 +912,23 @@ footer h3 {
 }
 .rv-boton-mp:hover:not(:disabled) { background: #00577f; }
 .rv-boton-mp:disabled { background: #8aa9b8; cursor: wait; }
+
+/* MODO PRUEBA (TEMPORAL) — BORRAR DESPUÉS DE PROBAR EL PAGO REAL */
+.rv-boton-prueba {
+  display: block;
+  margin: 10px auto 0;
+  padding: 10px 18px;
+  border: 2px dashed #c87a12;
+  border-radius: 10px;
+  background: #fdf1dd;
+  color: #7a4a08;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rv-boton-prueba[hidden] { display: none; }
+.rv-boton-prueba:disabled { opacity: 0.6; cursor: wait; }
+/* FIN MODO PRUEBA */
 .rv-pago-nota { font-size: 0.85rem; color: var(--rv-texto-suave); margin: 4px 0 0; }
 .rv-pago-error { color: #a3282d; font-weight: bold; margin: 6px 0 0; }
 
