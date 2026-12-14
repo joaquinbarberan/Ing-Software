@@ -5,6 +5,41 @@ Las entradas más nuevas van arriba.
 
 ---
 
+## 14/12/2026 · Acceso del personal en el menú y pruebas de Mercado Pago
+
+**Autor:** Lucas Bossi (con asistencia de IA: Claude)
+**Módulos del informe:** Seguridad y Usuarios (acceso al sistema) · M4 Caja y Cobros (Mercado Pago como sistema externo)
+**Requerimientos relacionados:** RF06, RF12 · RNF02 (uso desde celulares), RNF05 (seguridad)
+
+### Qué se cambió
+
+- **Botón "Personal" arriba, en el menú.** El acceso al sistema era un enlace chico al pie de la página, difícil de encontrar. Ahora es un botón con un candado al lado de **"Reservá tu fecha"**, en Inicio, Salas y Reservas.
+  - Mantiene el mismo destino que antes: si ya hay sesión iniciada entra directo al sistema, si no, pide usuario y contraseña.
+  - En celulares aparece dentro del menú ☰, debajo de "Reservá tu fecha", ocupando todo el ancho.
+  - En notebooks chicas (861 a 1100 px) el menú se compacta para que todo entre en una sola línea.
+  - Se sacó el enlace del pie para no tener dos accesos.
+- **Simulador de Mercado Pago** (`herramientas/mercadopago-simulado.mjs`, comando `npm run mp:simulado`). Imita a Mercado Pago (crear link, pantalla de pago aprobado o rechazado, aviso automático firmado), así el cobro se puede probar sin cuenta ni internet.
+- **Guía `PRUEBAS_MERCADOPAGO.md`.** Explica cómo probar con el simulador y con el Mercado Pago de prueba real (cuentas y tarjetas de prueba), cómo activar la firma de los avisos, cómo pasar a cobros reales y qué hacer si algo falla.
+
+### Pruebas realizadas
+
+Se probó todo el circuito de cobro con el simulador: pago aprobado y rechazado, aviso perdido, aviso repetido, aviso falso, link del saldo y pago tardío con el horario libre y ocupado. **El código de Mercado Pago funcionó bien en todos los casos y no necesitó cambios.** El detalle está en la tabla de `PRUEBAS_MERCADOPAGO.md`.
+
+Falta la prueba con el **Mercado Pago de prueba real** en Vercel (parte B de la guía), que requiere crear la aplicación en Mercado Pago Developers.
+
+### Archivos
+
+| Archivo | Cambio |
+| --- | --- |
+| `public/index.html`, `public/salas.html`, `public/reservas.html` | Botón "Personal" en el menú; se quitó el enlace del pie. |
+| `public/css/sitio.css` | Estilo del botón, menú compacto en notebooks chicas y versión celular. |
+| `herramientas/mercadopago-simulado.mjs` | **Nuevo.** Simulador de Mercado Pago. |
+| `package.json` | Comando `npm run mp:simulado`. |
+| `PRUEBAS_MERCADOPAGO.md` | **Nuevo.** Guía y resultados de las pruebas. |
+| `README.md` | Enlace a la guía de pruebas. |
+
+---
+
 ## 25/11/2026 · Reserva online: pago de la seña desde la web con confirmación automática
 
 **Módulos del informe:** M1 Agenda y Reservas (CU-02), M4 Caja y Cobros (CU-13, Mercado Pago como sistema externo)

@@ -31,6 +31,9 @@ A continuación se presenta la tabla de seguimiento del proyecto, indicando las 
 | **T19** | **[Tesis]** Tabla `solicitudes_reserva` y bandeja "Solicitudes web" en el sistema (contador, convertir en reserva con datos precargados, descartar con motivo). | Lucas + IA (Claude) | 29/10/2026 | 29/10/2026 | **Completo** | *Pendiente push* |
 | **T20** | **[Tesis]** Botones de horarios libres en Nueva reserva, Modificar reserva y Consultar disponibilidad; alta automática del cliente al guardar. | Lucas + IA (Claude) | 29/10/2026 | 29/10/2026 | **Completo** | *Pendiente push* |
 | **T21** | **[Tesis]** Documentación de los cambios (`CAMBIOS.md` y README). | Lucas + IA (Claude) | 29/10/2026 | 29/10/2026 | **Completo** | *Pendiente push* |
+| **T22** | **[Tesis]** Botón "Personal" en el menú superior del sitio (antes estaba al pie de la página). | Lucas + IA (Claude) | 14/12/2026 | 14/12/2026 | **Completo** | *Pendiente push* |
+| **T23** | **[Tesis]** Pruebas del cobro con Mercado Pago con simulador local (`npm run mp:simulado`): 10 casos, todos correctos. | Lucas + IA (Claude) | 14/12/2026 | 14/12/2026 | **Completo** | *Pendiente push* |
+| **T24** | **[Tesis]** Prueba con el Mercado Pago de prueba real en Vercel (guía en `PRUEBAS_MERCADOPAGO.md`). | Equipo | 14/12/2026 | — | **Pendiente** | — |
 
 ---
 

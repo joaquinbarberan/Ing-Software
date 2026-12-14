@@ -163,6 +163,8 @@ Para activarlo, en Vercel:
 2. En Mercado Pago, en *Webhooks*, configurar la URL `https://diverty-park.vercel.app/api/mercadopago/webhook` con el evento *Pagos*, y copiar la clave secreta en `MP_WEBHOOK_SECRET`.
 3. *Redeploy*.
 
+**Para probarlo sin cobrar de verdad:** ver [`PRUEBAS_MERCADOPAGO.md`](PRUEBAS_MERCADOPAGO.md). Tiene dos formas: un **simulador local** (`npm run mp:simulado`, sin cuenta ni internet) y el **Mercado Pago de prueba** con cuentas y tarjetas de prueba. También están los resultados de las pruebas realizadas.
+
 ## Despliegue en Vercel + Neon
 
 La app de Express corre en Vercel como una función (`api/index.mjs`) y el sitio estático se sirve desde `public/` (ver `vercel.json`). Localmente se sigue usando `npm run dev` (`src/servidor.mjs`).

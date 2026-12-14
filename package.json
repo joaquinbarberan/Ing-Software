@@ -7,7 +7,8 @@
     "dev": "node --watch src/servidor.mjs",
     "start": "node src/servidor.mjs",
     "seed": "node src/seed.mjs && node src/seed.usuarios.mjs && node src/seed.sistema.mjs",
-    "backup": "node src/backup.mjs"
+    "backup": "node src/backup.mjs",
+    "mp:simulado": "node herramientas/mercadopago-simulado.mjs"
   },
   "repository": {
     "type": "git",
