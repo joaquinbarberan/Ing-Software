@@ -1,5 +1,5 @@
 {
-  "name": "final-aw",
+  "name": "diverty-park",
   "version": "1.0.0",
   "description": "Sistema de gestión web para el salón de fiestas Diverty Park",
   "main": "src/servidor.mjs",
