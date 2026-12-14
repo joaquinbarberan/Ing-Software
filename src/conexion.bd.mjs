@@ -8,6 +8,12 @@ const { Pool, types } = pg;
 // Las dejamos como texto 'AAAA-MM-DD', que es justamente lo que usa el frontend.
 types.setTypeParser(1082, (valor) => valor);
 
+// Las columnas TIMESTAMP (sin zona) guardan la hora de Córdoba, porque la base trabaja en esa zona.
+// Pero "pg" las lee con la zona del servidor, y Vercel corre en UTC: la hora quedaba corrida 3 horas
+// (por ejemplo, los links de pago de Mercado Pago vencían antes de tiempo). Argentina no usa horario
+// de verano, así que alcanza con indicar siempre el desfase fijo -03:00.
+types.setTypeParser(1114, (valor) => new Date(`${valor.replace(' ', 'T')}-03:00`));
+
 // Las columnas NUMERIC (importes) llegan como texto para no perder precisión.
 // Los montos del salón entran sin problema en un número de JavaScript, así que los convertimos.
 types.setTypeParser(1700, (valor) => parseFloat(valor));
