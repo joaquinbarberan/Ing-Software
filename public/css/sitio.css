@@ -114,6 +114,31 @@ body.sitio {
 .sitio-menu .sitio-boton { margin-left: 8px; min-height: 44px; padding: 8px 20px; color: #fff; }
 .sitio-menu .sitio-boton:hover { background: var(--sitio-rojo-oscuro); color: #fff; }
 
+/* Acceso para el personal: botón visible al lado de "Reservá tu fecha" (antes estaba escondido al pie) */
+.sitio-menu .sitio-acceso-personal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 2px solid var(--sitio-borde);
+  background: #fff;
+  color: var(--sitio-tinta);
+}
+.sitio-menu .sitio-acceso-personal svg { width: 18px; height: 18px; flex: none; }
+.sitio-menu .sitio-acceso-personal:hover { border-color: var(--sitio-tinta); background: #fff; color: var(--sitio-tinta); }
+.sitio-menu .sitio-acceso-personal:focus-visible { outline: 3px solid var(--sitio-amarillo); outline-offset: 2px; }
+.sitio-menu a { white-space: nowrap; }
+
+/* Notebooks chicas: el menú con el botón del personal entra en una sola línea */
+@media (max-width: 1100px) and (min-width: 861px) {
+  .sitio-menu ul { gap: 2px; }
+  .sitio-menu a { padding: 8px 10px; }
+  .sitio-menu .sitio-boton { margin-left: 4px; padding: 8px 14px; }
+  .sitio-menu .sitio-acceso-personal { padding: 8px 12px; }
+  .sitio-marca small { display: none; }
+}
+
 .sitio-hamburguesa {
   display: none;
   margin-left: auto;
@@ -468,6 +493,8 @@ footer.sitio-pie {
   .sitio-menu ul { flex-direction: column; align-items: stretch; padding: 12px 20px 20px; gap: 2px; }
   .sitio-menu a { padding: 12px 14px; font-size: 1.05rem; }
   .sitio-menu .sitio-boton { margin: 10px 0 0; }
+  /* En el menú del celular, el acceso del personal queda al final, separado de las opciones del cliente */
+  .sitio-menu .sitio-acceso-personal { display: flex; justify-content: center; margin-top: 10px; }
   .inicio-pasos { grid-template-columns: 1fr; }
   .sala-detalle, .sala-detalle:nth-child(even) { grid-template-columns: 1fr; }
   .sala-detalle:nth-child(even) .sala-detalle-foto { order: 0; }
