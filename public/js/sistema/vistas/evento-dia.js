@@ -72,7 +72,7 @@ export default async function vistaEventoDia(contenedor, { parametros }) {
       const copia = error.sinConexion ? almacen.leer(`evento-dia:${fecha}`) : null;
       if (!copia) return panelError(lista, error, cargar);
       datos = copia;
-      contenedor.querySelector('#aviso-copia').innerHTML = '<div class="caja-mensaje caja-advertencia">Sin conexión: se muestran los últimos datos descargados. Los cambios se podrán guardar cuando vuelva la conexión.</div>';
+      contenedor.querySelector('#aviso-copia').innerHTML = '<div class="caja-mensaje caja-advertencia">Sin conexión: se muestran los últimos datos descargados. El conteo y los consumos que cargues quedan guardados en el celular y se envían solos cuando vuelva internet.</div>';
     }
 
     lista.innerHTML = '';

@@ -83,6 +83,31 @@ async function calcularPresupuesto({ paqueteId, personas, importeManual, usuario
   return { paquete, importe_estimado: importeEstimado, sena_requerida: senaPara(importeEstimado) };
 }
 
+// Valida un adicional pedido para una reserva y arma la línea a contratar.
+// Reglas: cantidad mínima, "por evento" vale 1, y la anticipación con que se encarga
+// (fuera de plazo sólo lo carga Administración). Se usa al crear la reserva y desde su ficha.
+export async function lineaAdicional({ adicionalId, cantidad, fecha, horaInicio, usuario }) {
+  const adicional = await catalogoModelo.obtenerAdicional(entero(adicionalId));
+  if (!adicional || !adicional.activo) throw new ErrorNegocio(400, 'Elegí un adicional disponible.');
+  const porEvento = adicional.modalidad_cobro === 'por_evento';
+  const minimo = Number(adicional.cantidad_minima) || 1;
+  const unidades = porEvento ? 1 : Number(cantidad);
+  if (!porEvento && (!Number.isInteger(unidades) || unidades < minimo || unidades > 1000)) {
+    throw new ErrorNegocio(400, `${adicional.nombre}: ingresá una cantidad entera${minimo > 1 ? ` de al menos ${minimo}` : ''}.`);
+  }
+  const anticipacion = Number(adicional.anticipacion_horas) || 0;
+  const horasParaElEvento = (Date.parse(`${fecha}T${horaInicio}:00-03:00`) - Date.now()) / 3600000;
+  if (horasParaElEvento < anticipacion && !tienePermiso(usuario, 'administracion')) {
+    throw new ErrorNegocio(409, `${adicional.nombre} se encarga con ${anticipacion} horas de anticipación. Fuera de ese plazo sólo puede cargarlo Administración.`);
+  }
+  const precio = Number(adicional.precio);
+  return {
+    adicional_id: adicional.id, nombre: adicional.nombre, unidad: adicional.unidad,
+    modalidad_cobro: porEvento ? 'por_evento' : 'cantidad', cantidad: unidades, precio_unitario: precio,
+    subtotal: redondear(precio * unidades), anticipacion_horas: anticipacion, anulable: adicional.anulable
+  };
+}
+
 function validarPersonas(valor, sala) {
   const personas = entero(valor);
   if (!(personas > 0)) throw new ErrorNegocio(400, 'Ingresá la cantidad de personas contratadas.');
@@ -443,6 +468,16 @@ const agendaControlador = {
     const personas = validarPersonas(datos.personas_contratadas, sala);
     const calculo = await calcularPresupuesto({ paqueteId: datos.paquete_id, personas, importeManual: datos.importe_manual, usuario });
 
+    // Adicionales elegidos al crear la reserva (opcional): suman al importe y a la seña
+    const pedidos = Array.isArray(datos.adicionales) ? datos.adicionales : [];
+    if (pedidos.length > 30) throw new ErrorNegocio(400, 'Demasiados adicionales en una sola reserva.');
+    const lineas = [];
+    for (const pedido of pedidos) {
+      lineas.push(await lineaAdicional({ adicionalId: pedido?.adicional_id, cantidad: pedido?.cantidad, fecha: datos.fecha, horaInicio: inicio, usuario }));
+    }
+    const totalAdicionales = redondear(lineas.reduce((suma, l) => suma + l.subtotal, 0));
+    const importeTotal = redondear(calculo.importe_estimado + totalAdicionales);
+
     await expirarPresenadas();
 
     const nuevoId = await enTransaccion(async (bd) => {
@@ -461,13 +496,21 @@ const agendaControlador = {
       const id = await reservaModelo.crear({
         sala_id: sala.id, cliente_id: cliente.id, paquete_id: calculo.paquete.id,
         fecha: datos.fecha, hora_inicio: inicio, hora_fin: fin,
-        personas_contratadas: personas, importe_estimado: calculo.importe_estimado,
-        sena_requerida: calculo.sena_requerida, observaciones: datos.observaciones, creado_por: usuario.id
+        personas_contratadas: personas, importe_estimado: importeTotal,
+        sena_requerida: senaPara(importeTotal), observaciones: datos.observaciones, creado_por: usuario.id
       }, bd);
 
       // R02.7: queda registrado qué usuario dio de alta la reserva, con fecha y hora
       await reservaModelo.registrarHistorial(id, usuario.id, 'alta',
         `Reserva creada en ${sala.nombre} para el ${datos.fecha} de ${inicio} a ${fin}. Paquete ${calculo.paquete.nombre}, ${personas} personas.`, bd);
+
+      for (const linea of lineas) {
+        await eventoModelo.crearContratado({ ...linea, reserva_id: id }, bd);
+      }
+      if (lineas.length) {
+        await reservaModelo.registrarHistorial(id, usuario.id, 'adicional',
+          `Adicionales contratados al reservar: ${lineas.map(l => `${l.cantidad} × ${l.nombre}`).join(', ')} (${formatoPesos(totalAdicionales)}).`, bd);
+      }
 
       // Si la reserva nace de una solicitud de la web, la solicitud queda marcada como atendida
       // dentro de la misma transacción (si algo falla, no queda una a medias).
@@ -477,6 +520,9 @@ const agendaControlador = {
         if (!marcada) throw new ErrorNegocio(409, 'Esa solicitud web ya fue atendida por otro usuario. Revisá la bandeja de solicitudes.');
         await reservaModelo.registrarHistorial(id, usuario.id, 'solicitud_web',
           `Reserva generada a partir de la solicitud web N.º ${solicitudId}.`, bd);
+        // Los adicionales que el cliente eligió en la web pasan a la reserva: también suman al importe
+        const importeFinal = redondear(calculo.importe_estimado + await eventoModelo.totalContratados(id, bd));
+        if (importeFinal !== importeTotal) await reservaModelo.actualizarImporte(id, importeFinal, senaPara(importeFinal), bd);
       }
       return id;
     });

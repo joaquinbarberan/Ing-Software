@@ -51,10 +51,18 @@ const eventoModelo = {
 
   async crearConsumo(datos, bd = conexion) {
     const resultado = await bd.query(`
-      INSERT INTO consumos (reserva_id, adicional_id, descripcion, cantidad, precio_unitario, registrado_por)
-      VALUES ($1, $2, $3, $4, $5, $6) RETURNING *
-    `, [datos.reserva_id, datos.adicional_id || null, datos.descripcion, datos.cantidad, datos.precio_unitario, datos.registrado_por]);
-    return resultado.rows[0];
+      INSERT INTO consumos (reserva_id, adicional_id, descripcion, cantidad, precio_unitario, registrado_por, id_cliente)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      ON CONFLICT (id_cliente) WHERE id_cliente IS NOT NULL DO NOTHING
+      RETURNING *
+    `, [datos.reserva_id, datos.adicional_id || null, datos.descripcion, datos.cantidad, datos.precio_unitario, datos.registrado_por,
+      datos.id_cliente || null]);
+    return resultado.rows[0] || null; // null: ese consumo ya se había cargado (reenvío de la cola sin conexión)
+  },
+
+  async existeConsumoCliente(reservaId, idCliente, bd = conexion) {
+    const resultado = await bd.query('SELECT 1 FROM consumos WHERE reserva_id = $1 AND id_cliente = $2', [reservaId, idCliente]);
+    return resultado.rowCount > 0;
   },
 
   async anularConsumo(id, motivo, usuarioId, bd = conexion) {

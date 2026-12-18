@@ -722,3 +722,11 @@ input.importe { text-align: right; font-variant-numeric: tabular-nums; }
   .modal-fondo { position: static; background: none; padding: 0; }
   body.con-modal .estructura { display: none; }
 }
+
+/* Cambios guardados sin conexión (RNF04) */
+.aviso-advertencia { background: var(--aviso); }
+.etiqueta-pendiente { background: #fdf3e4; border-color: #e5bf86; color: var(--aviso); font-size: 0.75rem; }
+.lista-pendiente li { opacity: 0.85; border-left: 3px solid #e5bf86; padding-left: 8px; }
+.barra-cola { margin: 0 0 12px; padding: 10px 14px; border-radius: 8px; background: #fdf3e4; border: 1px solid #e5bf86; color: var(--aviso); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.barra-cola[hidden] { display: none; }
+.barra-cola.barra-cola-error { background: #fbeaea; border-color: #d99a9c; color: var(--error); }

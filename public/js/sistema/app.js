@@ -1,8 +1,9 @@
 // Punto de entrada del sistema de gestión: verifica la sesión, arma el menú según el perfil
 // y muestra la pantalla que corresponde a la ruta (#/agenda, #/reservas/12, etc.).
 import { api } from './api.js';
-import { sesion, puede, PERFILES, abrirModal, avisar, mostrarError, conBoton } from './util.js';
+import { sesion, puede, PERFILES, abrirModal, avisar, mostrarError, conBoton, almacen, esc } from './util.js';
 import { navegar, ponerMigas } from './navegacion.js';
+import { iniciarCola, pendientes, rechazados, descartarRechazados, enviarPendientes } from './cola.js';
 
 import vistaAgenda from './vistas/agenda.js';
 import vistaDisponibilidad from './vistas/disponibilidad.js';
@@ -145,6 +146,8 @@ function configurarBarraSuperior() {
   desplegable.addEventListener('click', async (evento) => {
     const accion = evento.target.dataset.accion;
     if (accion === 'salir') {
+      if (pendientes().length && !window.confirm('Hay cambios del evento guardados sin conexión que todavía no se enviaron. Si cerrás sesión se envían cuando alguien vuelva a entrar en este celular. ¿Cerrar sesión igual?')) return;
+      almacen.borrar('ultima-sesion');
       await api.post('/usuarios/logout').catch(() => {});
       window.location.href = './login.html';
     }
@@ -166,13 +169,19 @@ async function iniciar() {
   try {
     const datos = await api.get('/usuarios/verificar');
     sesion.usuario = datos.usuario;
+    almacen.guardar('ultima-sesion', datos.usuario);
   } catch (error) {
-    if (error.sinConexion) {
+    // RNF04: sin conexión se sigue con la última sesión del celular, para ver el evento y cargar cambios
+    const ultima = error.sinConexion ? almacen.leer('ultima-sesion') : null;
+    if (ultima) {
+      sesion.usuario = ultima;
+    } else if (error.sinConexion) {
       contenedorVista.innerHTML = '<div class="caja-mensaje caja-error"><p>No hay conexión con el servidor.</p><button class="boton boton-secundario" onclick="location.reload()">Reintentar</button></div>';
       return;
+    } else {
+      window.location.href = './login.html';
+      return;
     }
-    window.location.href = './login.html';
-    return;
   }
 
   // Tokens emitidos antes de los perfiles: se fuerza un nuevo login
@@ -202,6 +211,19 @@ async function iniciar() {
   window.addEventListener('hashchange', mostrarRuta);
   mostrarRuta();
 
+  // RNF04: cola de cambios sin conexión. Al enviarse, se refresca la pantalla del evento.
+  window.addEventListener('cola:cambio', dibujarBarraCola);
+  window.addEventListener('online', dibujarBarraCola);
+  window.addEventListener('offline', dibujarBarraCola);
+  window.addEventListener('cola:enviada', () => {
+    dibujarBarraCola();
+    const { ruta } = leerRuta();
+    if (['evento', 'reservas'].includes(ruta) && !document.querySelector('.modal-fondo')) mostrarRuta();
+  });
+  dibujarBarraCola();
+  iniciarCola();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
   // Contador de solicitudes web pendientes en el menú (se refresca cada 2 minutos)
   if (puede('ventas', 'administracion')) {
     actualizarContadorSolicitudes();
@@ -211,6 +233,33 @@ async function iniciar() {
 }
 
 iniciar();
+
+// Aviso fijo arriba de la pantalla: sin conexión, cambios por enviar o cambios que el servidor rechazó
+function dibujarBarraCola() {
+  const barra = document.getElementById('barra-cola');
+  if (!barra) return;
+  const cantidad = pendientes().length;
+  const fallidos = rechazados();
+  const sinRed = navigator.onLine === false;
+  if (fallidos.length) {
+    barra.className = 'barra-cola barra-cola-error';
+    barra.innerHTML = `<span><strong>No se pudieron guardar ${fallidos.length} cambio(s) cargados sin conexión:</strong>
+      ${fallidos.map(f => `${esc(f.descripcion)} (${esc(f.error)})`).join('; ')}. Cargalos de nuevo si corresponde.</span>
+      <button class="boton boton-secundario" data-descartar-rechazados>Entendido</button>`;
+    barra.querySelector('[data-descartar-rechazados]').addEventListener('click', descartarRechazados);
+  } else if (cantidad || sinRed) {
+    barra.className = 'barra-cola';
+    barra.innerHTML = `<span>${sinRed ? '<strong>Sin conexión.</strong> ' : ''}${cantidad
+      ? `${cantidad === 1 ? 'Hay 1 cambio guardado' : `Hay ${cantidad} cambios guardados`} en el celular; se envían solos cuando vuelva internet.`
+      : 'Lo que cargues en el evento queda guardado en el celular.'}</span>
+      ${cantidad && !sinRed ? '<button class="boton boton-secundario" data-enviar-cola>Enviar ahora</button>' : ''}`;
+    barra.querySelector('[data-enviar-cola]')?.addEventListener('click', () => enviarPendientes());
+  } else {
+    barra.hidden = true;
+    return;
+  }
+  barra.hidden = false;
+}
 
 // Deja sólo lo que puede tener un teléfono: números, espacios, guiones, paréntesis y un + al principio
 function limpiarTelefono(valor) {

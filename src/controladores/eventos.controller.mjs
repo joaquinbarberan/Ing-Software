@@ -2,7 +2,7 @@ import { enTransaccion } from '../conexion.bd.mjs';
 import reservaModelo from '../modelos/reservas.model.mjs';
 import eventoModelo from '../modelos/eventos.model.mjs';
 import catalogoModelo from '../modelos/catalogos.model.mjs';
-import { detalleReserva } from './agenda.controller.mjs';
+import { detalleReserva, lineaAdicional } from './agenda.controller.mjs';
 import { ESTADOS_TERMINALES } from '../bd/esquema.mjs';
 import { ErrorNegocio, manejar, entero, importe, hoy, REGEX_FECHA } from '../utilidades/errores.mjs';
 import { redondear, senaPara, formatoPesos } from '../utilidades/calculos.mjs';
@@ -44,11 +44,6 @@ async function reservaModificable(id, bd) {
   return reserva;
 }
 
-// Horas que faltan para el evento (hora de Córdoba, UTC-3)
-function horasParaElEvento(reserva) {
-  return (Date.parse(`${reserva.fecha}T${reserva.hora_inicio}:00-03:00`) - Date.now()) / 3600000;
-}
-
 const eventoControlador = {
 
   // Adicionales contratados: suman al presupuesto de la reserva y recalculan la seña
@@ -56,34 +51,18 @@ const eventoControlador = {
   agregarAdicional: manejar(async (peticion, respuesta) => {
     const id = entero(peticion.params.id);
     const usuario = peticion.usuario;
-    const adicional = await catalogoModelo.obtenerAdicional(entero(peticion.body.adicional_id));
-    if (!adicional || !adicional.activo) throw new ErrorNegocio(400, 'Elegí un adicional disponible.');
-
-    const porEvento = adicional.modalidad_cobro === 'por_evento';
-    const minimo = Number(adicional.cantidad_minima) || 1;
-    const cantidad = porEvento ? 1 : Number(peticion.body.cantidad);
-    if (!porEvento && (!Number.isInteger(cantidad) || cantidad < minimo || cantidad > 1000)) {
-      throw new ErrorNegocio(400, `${adicional.nombre}: ingresá una cantidad entera${minimo > 1 ? ` de al menos ${minimo}` : ''}.`);
-    }
-
     await enTransaccion(async (bd) => {
       const reserva = await reservaModificable(id, bd);
-      const anticipacion = Number(adicional.anticipacion_horas) || 0;
-      // Administración puede cargarlo fuera de término (por ejemplo, si el proveedor lo confirma igual)
-      if (horasParaElEvento(reserva) < anticipacion && !tienePermiso(usuario, 'administracion')) {
-        throw new ErrorNegocio(409, `${adicional.nombre} se encarga con ${anticipacion} horas de anticipación. Fuera de ese plazo sólo puede cargarlo Administración.`);
-      }
-      const precio = Number(adicional.precio);
-      const subtotal = redondear(precio * cantidad);
-      await eventoModelo.crearContratado({
-        reserva_id: id, adicional_id: adicional.id, nombre: adicional.nombre, unidad: adicional.unidad,
-        modalidad_cobro: porEvento ? 'por_evento' : 'cantidad', cantidad, precio_unitario: precio, subtotal,
-        anticipacion_horas: anticipacion, anulable: adicional.anulable
-      }, bd);
-      const importeNuevo = redondear(Number(reserva.importe_estimado) + subtotal);
+      // Mismas reglas que al crear la reserva (mínimo, por evento y anticipación)
+      const linea = await lineaAdicional({
+        adicionalId: peticion.body.adicional_id, cantidad: peticion.body.cantidad,
+        fecha: reserva.fecha, horaInicio: reserva.hora_inicio, usuario
+      });
+      await eventoModelo.crearContratado({ ...linea, reserva_id: id }, bd);
+      const importeNuevo = redondear(Number(reserva.importe_estimado) + linea.subtotal);
       await reservaModelo.actualizarImporte(id, importeNuevo, senaPara(importeNuevo), bd);
       await reservaModelo.registrarHistorial(id, usuario.id, 'adicional',
-        `Adicional contratado: ${cantidad} × ${adicional.nombre} (${formatoPesos(subtotal)}). Presupuesto ${formatoPesos(reserva.importe_estimado)} a ${formatoPesos(importeNuevo)}.`, bd);
+        `Adicional contratado: ${linea.cantidad} × ${linea.nombre} (${formatoPesos(linea.subtotal)}). Presupuesto ${formatoPesos(reserva.importe_estimado)} a ${formatoPesos(importeNuevo)}.`, bd);
     });
     respuesta.status(201).json(await detalleReserva(id));
   }),
@@ -181,16 +160,30 @@ const eventoControlador = {
       if (!(precioUnitario > 0)) throw new ErrorNegocio(400, 'Indicá el precio unitario.');
     }
 
+    // RNF04: lo cargado sin conexión trae su propio id (evita duplicados) y la hora real de carga
+    const idCliente = typeof cuerpo.id_cliente === 'string' && /^[\w-]{8,64}$/.test(cuerpo.id_cliente) ? cuerpo.id_cliente : null;
+    const cargadoEn = idCliente && cuerpo.cargado_en ? new Date(cuerpo.cargado_en) : null;
+    const notaSinConexion = cargadoEn && !Number.isNaN(cargadoEn.getTime())
+      ? ` · cargado sin conexión a las ${cargadoEn.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Cordoba' })}`
+      : '';
+
+    // Si ese consumo ya había llegado (se cortó la conexión justo después de guardarlo), no se vuelve a cargar
+    if (idCliente && await eventoModelo.existeConsumoCliente(id, idCliente)) {
+      return respuesta.status(200).json(await detalleReserva(id));
+    }
+
+    let nuevo = true;
     await enTransaccion(async (bd) => {
       await reservaEnCurso(id, bd);
-      await eventoModelo.crearConsumo({
+      const consumo = await eventoModelo.crearConsumo({
         reserva_id: id, adicional_id: adicionalId, descripcion, cantidad, precio_unitario: precioUnitario,
-        registrado_por: peticion.usuario.id
+        registrado_por: peticion.usuario.id, id_cliente: idCliente
       }, bd);
+      if (!consumo) { nuevo = false; return; }
       await reservaModelo.registrarHistorial(id, peticion.usuario.id, 'consumo',
-        `${cantidad} × ${descripcion} ($${redondear(cantidad * precioUnitario)})`, bd);
+        `${cantidad} × ${descripcion} (${formatoPesos(cantidad * precioUnitario)})${notaSinConexion}`, bd);
     });
-    respuesta.status(201).json(await detalleReserva(id));
+    respuesta.status(nuevo ? 201 : 200).json(await detalleReserva(id));
   }),
 
   // Un consumo cargado por error no se borra: se anula con motivo (RN09)

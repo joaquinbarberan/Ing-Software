@@ -51,6 +51,13 @@ Implementa los cuatro módulos del informe de análisis (secciones 7.2 y 12) má
 
 Al arrancar, el servidor crea las tablas que falten, así que el sistema funciona aunque no se haya corrido el seed (pero sin datos de ejemplo).
 
+## Pruebas automáticas
+
+```bash
+npm test            # arma la base local "diverty_test" con el seed y corre todas las pruebas
+npm run test:unidad # sólo las pruebas de cálculo (no necesita base de datos)
+```
+
 ## Usuarios de prueba
 
 Los crea `npm run seed`. Son contraseñas de ejemplo: cambiarlas antes de usar el sistema en el salón.
@@ -140,7 +147,7 @@ npm run backup
 
 Genera un archivo en `backups/` (se conservan las últimas 30). Si `pg_dump` no está en el PATH, indicar su ruta en `PG_DUMP` dentro de `.env`.
 
-**En producción la copia es automática:** el workflow `.github/workflows/backup-diario.yml` corre todos los días a las 04:00 de Córdoba. Hace la copia de la base de Neon, la cifra con AES-256 (el repositorio es público y la base tiene datos personales) y la guarda 30 días en *Actions*. Hay que cargar dos secretos en GitHub (*Settings → Secrets and variables → Actions*): `DATABASE_URL` y `BACKUP_PASSPHRASE`. Las instrucciones para restaurar una copia están en el encabezado del archivo.
+**En producción la copia es automática:** el workflow `.github/workflows/backup-diario.yml` corre todos los días a las 04:00 de Córdoba. Hace la copia de la base de Neon, la cifra con AES-256 (el repositorio es público y la base tiene datos personales) y la guarda 30 días en *Actions*. Hay que cargar dos secretos en GitHub (*Settings → Secrets and variables → Actions*): `DATABASE_URL` y `BACKUP_PASSPHRASE`. Cada copia se prueba restaurándola en una base descartable antes de guardarla: si no se puede restaurar, el workflow falla y GitHub avisa por correo. Las instrucciones para restaurar una copia están en el encabezado del archivo.
 
 ## Cobro de la seña con Mercado Pago
 

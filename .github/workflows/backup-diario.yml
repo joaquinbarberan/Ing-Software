@@ -10,6 +10,9 @@
 #   DATABASE_URL        la misma cadena de conexión de Neon que usa Vercel
 #   BACKUP_PASSPHRASE   una clave larga para cifrar las copias (guardarla en un lugar seguro)
 #
+# Cada copia se prueba restaurándola en una base descartable antes de guardarla: si no se puede
+# restaurar, el workflow falla y GitHub avisa por correo.
+#
 # Para restaurar una copia: descargarla desde Actions, y luego
 #   gpg --decrypt diverty_park-AAAA-MM-DD.dump.gpg > copia.dump
 #   pg_restore --clean --no-owner -d "CADENA_DE_CONEXION" copia.dump
@@ -27,6 +30,16 @@ permissions:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    # Base vacía y descartable, sólo para comprobar que cada copia se puede restaurar
+    services:
+      restauracion:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: prueba
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - name: Verificar que estén los secretos
         env:
@@ -58,6 +71,22 @@ jobs:
               --symmetric --cipher-algo AES256 -o "diverty_park-$fecha.dump.gpg" copia.dump
           rm copia.dump
           ls -lh "diverty_park-$fecha.dump.gpg"
+
+      - name: Comprobar que la copia se puede restaurar
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          PGPASSWORD: prueba
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+              -o prueba.dump --decrypt diverty_park-*.dump.gpg
+          # Avisos menores (permisos propios de Neon) no frenan la prueba: lo que vale es lo restaurado
+          /usr/lib/postgresql/18/bin/pg_restore --no-owner --no-privileges -h localhost -U postgres -d postgres prueba.dump \
+            || echo "pg_restore informó avisos; se revisa lo restaurado."
+          rm prueba.dump
+          tablas=$(/usr/lib/postgresql/18/bin/psql -h localhost -U postgres -d postgres -tAc "SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public'")
+          reservas=$(/usr/lib/postgresql/18/bin/psql -h localhost -U postgres -d postgres -tAc "SELECT COUNT(*) FROM reservas")
+          echo "Restaurada: $tablas tablas, $reservas reservas."
+          if [ "$tablas" -lt 10 ]; then echo "La copia restaurada está incompleta."; exit 1; fi
 
       - name: Guardar la copia cifrada
         uses: actions/upload-artifact@v4

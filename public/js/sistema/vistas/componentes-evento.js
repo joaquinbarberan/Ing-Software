@@ -1,14 +1,25 @@
 // Sección "Evento del día" (M3): habilitar el evento, cargar asistentes reales y la comanda de consumos.
 // Se usa en la ficha de la reserva y en la pantalla del Encargado de Salón.
 import { api } from '../api.js';
-import { esc, puede, pesos, hoy, fechaHora, confirmar, avisar, mostrarError, conBoton } from '../util.js';
+import { esc, puede, pesos, hoy, fechaHora, confirmar, avisar, mostrarError, conBoton, almacen } from '../util.js';
+import { encolar, pendientesDe } from '../cola.js';
 
 let catalogoAdicionales = null;
 
+// El catálogo se guarda en el celular para poder cargar consumos aunque se corte la conexión
 async function adicionales() {
-  if (!catalogoAdicionales) catalogoAdicionales = await api.get('/catalogos/adicionales?activos=true');
+  if (catalogoAdicionales) return catalogoAdicionales;
+  try {
+    catalogoAdicionales = await api.get('/catalogos/adicionales?activos=true');
+    almacen.guardar('catalogo-adicionales', catalogoAdicionales);
+  } catch (error) {
+    if (!error.sinConexion) throw error;
+    return almacen.leer('catalogo-adicionales') || [];
+  }
   return catalogoAdicionales;
 }
+
+const AVISO_COLA = 'Sin conexión: quedó guardado en el celular y se envía solo cuando vuelva internet.';
 
 export async function seccionEvento(contenedor, reserva, actualizar) {
   const r = reserva;
@@ -37,7 +48,15 @@ export async function seccionEvento(contenedor, reserva, actualizar) {
   if (!r.evento) { contenedor.innerHTML = ''; return; }
 
   const lista = enCurso && operador ? await adicionales() : [];
-  const evento = r.evento;
+  // Cambios cargados sin conexión que todavía no llegaron al servidor (RNF04)
+  const enCola = pendientesDe(r.id);
+  const conteoPendiente = enCola.find(op => op.tipo === 'asistentes');
+  const consumosPendientes = enCola.filter(op => op.tipo === 'consumo');
+  const evento = { ...r.evento };
+  if (conteoPendiente) {
+    evento.ninos_reales = Number(conteoPendiente.cuerpo.ninos);
+    evento.adultos_reales = Number(conteoPendiente.cuerpo.adultos);
+  }
   const asistentes = evento.ninos_reales + evento.adultos_reales;
   const excedente = Math.max(0, asistentes - r.personas_contratadas);
 
@@ -67,6 +86,7 @@ export async function seccionEvento(contenedor, reserva, actualizar) {
           <span>Asistentes: <strong id="total-asistentes">${asistentes}</strong></span>
           <span>Excedente: <strong id="total-excedente">${excedente}</strong> × ${pesos(r.tarifa_excedente)} = <strong id="monto-excedente">${pesos(excedente * r.tarifa_excedente)}</strong></span>
         </div>
+        ${conteoPendiente ? '<p class="nota aviso-texto"><span class="etiqueta etiqueta-pendiente">Pendiente de envío</span> Este conteo está guardado en el celular.</p>' : ''}
         ${evento.asistentes_actualizado_en ? `<p class="nota">Último conteo: ${fechaHora(evento.asistentes_actualizado_en)}</p>` : '<p class="nota aviso-texto">Todavía no se cargó el conteo real.</p>'}
       </section>
 
@@ -79,6 +99,10 @@ export async function seccionEvento(contenedor, reserva, actualizar) {
               ${c.anulado ? `<br><span class="nota">Anulado: ${esc(c.motivo_anulacion)}</span>` : ''}</span>
             <span>${pesos(c.subtotal)} ${enCurso && operador && !c.anulado ? `<button class="boton-texto" data-anular-consumo="${c.id}">Anular</button>` : ''}</span>
           </li>`).join('')}</ul>`}
+        ${consumosPendientes.length ? `
+        <ul class="lista lista-pendiente">${consumosPendientes.map(op => `
+          <li><span>${esc(op.descripcion)} <span class="etiqueta etiqueta-pendiente">Pendiente de envío</span></span>
+            <span class="numero">${op.subtotal ? pesos(op.subtotal) : ''}</span></li>`).join('')}</ul>` : ''}
         <p class="total-linea">Total adicionales: <strong>${pesos(r.cuenta.monto_adicionales)}</strong></p>
         ${enCurso && operador ? `
           <form class="formulario" id="form-consumo">
@@ -120,12 +144,17 @@ export async function seccionEvento(contenedor, reserva, actualizar) {
   formAsistentes.addEventListener('input', recalcular);
   formAsistentes.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const cuerpo = { ninos: formAsistentes.ninos.value, adultos: formAsistentes.adultos.value };
     try {
-      actualizar(await conBoton(formAsistentes.querySelector('[type=submit]'), () => api.put(`/reservas/${r.id}/asistentes`, {
-        ninos: formAsistentes.ninos.value, adultos: formAsistentes.adultos.value
-      })));
+      actualizar(await conBoton(formAsistentes.querySelector('[type=submit]'), () => api.put(`/reservas/${r.id}/asistentes`, cuerpo)));
       avisar('Conteo de asistentes guardado.');
-    } catch (error) { mostrarError(error); }
+    } catch (error) {
+      if (!error.sinConexion) return mostrarError(error);
+      encolar({ tipo: 'asistentes', reserva_id: r.id, metodo: 'put', ruta: `/reservas/${r.id}/asistentes`, cuerpo,
+        descripcion: `Conteo: ${cuerpo.ninos} niños y ${cuerpo.adultos} adultos` });
+      avisar(AVISO_COLA, 'advertencia');
+      actualizar(r);
+    }
   });
 
   // --- Consumos ---
@@ -135,11 +164,23 @@ export async function seccionEvento(contenedor, reserva, actualizar) {
     formConsumo.adicional_id.addEventListener('change', () => { libre.hidden = formConsumo.adicional_id.value !== ''; });
     formConsumo.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const cuerpo = Object.fromEntries(new FormData(formConsumo));
       try {
-        actualizar(await conBoton(formConsumo.querySelector('[type=submit]'), () =>
-          api.post(`/reservas/${r.id}/consumos`, Object.fromEntries(new FormData(formConsumo)))));
+        actualizar(await conBoton(formConsumo.querySelector('[type=submit]'), () => api.post(`/reservas/${r.id}/consumos`, cuerpo)));
         avisar('Consumo agregado.');
-      } catch (error) { mostrarError(error); }
+      } catch (error) {
+        if (!error.sinConexion) return mostrarError(error);
+        // Sin conexión: se valida lo básico acá y el servidor lo vuelve a validar al enviarlo
+        const cantidad = Number(cuerpo.cantidad || 0);
+        const adicional = lista.find(a => String(a.id) === cuerpo.adicional_id);
+        const nombre = adicional ? adicional.nombre : (cuerpo.descripcion || '').trim();
+        const precio = adicional ? Number(adicional.precio) : Number(cuerpo.precio_unitario || 0);
+        if (!(cantidad > 0) || !nombre || !(precio > 0)) return avisar('Completá el consumo: qué se consumió, cantidad y precio.', 'error');
+        encolar({ tipo: 'consumo', reserva_id: r.id, metodo: 'post', ruta: `/reservas/${r.id}/consumos`, cuerpo,
+          descripcion: `${cantidad} × ${nombre}`, subtotal: cantidad * precio });
+        avisar(AVISO_COLA, 'advertencia');
+        actualizar(r);
+      }
     });
   }
   contenedor.querySelectorAll('[data-anular-consumo]').forEach(boton => boton.addEventListener('click', async () => {

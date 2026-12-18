@@ -460,7 +460,10 @@ const sentencias = [
   `CREATE INDEX IF NOT EXISTS idx_egresos_fecha ON egresos (fecha)`,
   // A un coordinador se le paga una sola vez por evento
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_egresos_coordinador_evento
-   ON egresos (reserva_id, coordinador_id) WHERE tipo = 'coordinador' AND NOT anulado AND reserva_id IS NOT NULL`
+   ON egresos (reserva_id, coordinador_id) WHERE tipo = 'coordinador' AND NOT anulado AND reserva_id IS NOT NULL`,
+  // RNF04: un consumo cargado sin conexión lleva un id propio, para que al reenviarse no se duplique
+  `ALTER TABLE consumos ADD COLUMN IF NOT EXISTS id_cliente VARCHAR(64)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_consumos_id_cliente ON consumos (id_cliente) WHERE id_cliente IS NOT NULL`
 ];
 
 // Crea (o completa) todas las tablas del sistema

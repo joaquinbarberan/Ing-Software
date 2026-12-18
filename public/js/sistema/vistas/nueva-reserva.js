@@ -17,7 +17,11 @@ function sumarHoras(hora, horas) {
 export default async function vistaNuevaReserva(contenedor, { parametros }) {
   ponerMigas(['Agenda', 'agenda'], 'Nueva reserva');
 
-  const [salas, paquetes] = await Promise.all([api.get('/salas'), api.get('/catalogos/paquetes?activos=true')]);
+  const [salas, paquetes, catalogoAdicionales] = await Promise.all([
+    api.get('/salas'), api.get('/catalogos/paquetes?activos=true'), api.get('/catalogos/adicionales?activos=true')
+  ]);
+  // Adicionales elegidos para esta reserva: { adicional_id, nombre, cantidad, subtotal }
+  const elegidos = [];
 
   // Si se llega desde la bandeja "Solicitudes web", se trae la solicitud para precargar todo
   let solicitud = null;
@@ -76,11 +80,27 @@ export default async function vistaNuevaReserva(contenedor, { parametros }) {
         </section>
       </div>
 
+      <section class="tarjeta">
+        <h2>Adicionales <span class="nota">(opcional)</span></h2>
+        ${catalogoAdicionales.length === 0 ? '<p class="nota">No hay adicionales activos en el catálogo.</p>' : `
+        <div class="columnas-consumo compacta">
+          <label class="campo"><span>Adicional</span>
+            <select name="nuevo_adicional">${catalogoAdicionales.map(a => `<option value="${a.id}">${esc(a.nombre)} — ${pesos(a.precio)}${a.modalidad_cobro === 'por_evento' ? ' por evento' : ' c/u'}</option>`).join('')}</select>
+          </label>
+          <label class="campo"><span>Cantidad</span><input type="number" name="nueva_cantidad" min="1" step="1" value="1" inputmode="numeric"></label>
+        </div>
+        <p class="nota" id="nota-adicional"></p>
+        <button type="button" class="boton boton-secundario" data-agregar-adicional>Agregar adicional</button>`}
+        <ul class="lista" id="lista-adicionales"></ul>
+      </section>
+
       <section class="tarjeta tarjeta-resumen">
         <h2>Resumen y confirmación</h2>
         <div class="resumen">
-          <div><span class="dato-etiqueta">Importe estimado del paquete</span><strong id="importe" class="dato-grande">—</strong></div>
-          <div><span class="dato-etiqueta">Seña requerida (30 %)</span><strong id="sena" class="dato-grande">—</strong></div>
+          <div><span class="dato-etiqueta">Importe estimado del paquete</span><strong id="importe" class="dato-grande numero">—</strong></div>
+          <div><span class="dato-etiqueta">Adicionales</span><strong id="importe-adicionales" class="dato-grande numero">$ 0,00</strong></div>
+          <div><span class="dato-etiqueta">Importe total</span><strong id="importe-total" class="dato-grande numero">—</strong></div>
+          <div><span class="dato-etiqueta">Seña requerida (30 %)</span><strong id="sena" class="dato-grande numero">—</strong></div>
           <div><span class="dato-etiqueta">Estado inicial</span><span class="etiqueta estado-presenada etiqueta-grande">PRESEÑADA</span></div>
           <div class="acciones">
             <a class="boton boton-secundario" href="#/agenda">Cancelar</a>
@@ -221,6 +241,60 @@ export default async function vistaNuevaReserva(contenedor, { parametros }) {
   const selectorHorarios = conectarSelectorHorarios(formulario, { duracion: duracionActual });
   ['fecha', 'sala_id', 'paquete_id'].forEach(nombre => formulario[nombre].addEventListener('change', () => selectorHorarios.actualizar()));
 
+  // --- Adicionales elegidos: suman al importe total y a la seña (el servidor vuelve a validar todo) ---
+  let importeBase = null;
+  const centavos = (monto) => Math.round(monto * 100) / 100;
+  const totalAdicionales = () => elegidos.reduce((suma, e) => suma + e.subtotal, 0);
+  function pintarTotales() {
+    contenedor.querySelector('#importe-adicionales').textContent = pesos(totalAdicionales());
+    const total = importeBase === null ? null : centavos(importeBase + totalAdicionales());
+    contenedor.querySelector('#importe-total').textContent = total === null ? '—' : pesos(total);
+    contenedor.querySelector('#sena').textContent = total === null ? '—' : pesos(centavos(total * 0.3));
+  }
+  function pintarAdicionales() {
+    const listaAdicionales = contenedor.querySelector('#lista-adicionales');
+    listaAdicionales.innerHTML = elegidos.map((e, i) => `
+      <li><span>${e.cantidad} × ${esc(e.nombre)}</span>
+        <span class="numero">${pesos(e.subtotal)} <button type="button" class="boton-texto" data-quitar-adicional="${i}">Quitar</button></span></li>`).join('');
+    listaAdicionales.querySelectorAll('[data-quitar-adicional]').forEach(boton => boton.addEventListener('click', () => {
+      elegidos.splice(Number(boton.dataset.quitarAdicional), 1);
+      pintarAdicionales();
+    }));
+    pintarTotales();
+  }
+  const adicionalElegido = () => catalogoAdicionales.find(a => String(a.id) === formulario.nuevo_adicional?.value);
+  function ajustarCantidadAdicional() {
+    const a = adicionalElegido();
+    if (!a) return;
+    const porEvento = a.modalidad_cobro === 'por_evento';
+    const minimo = Number(a.cantidad_minima) || 1;
+    formulario.nueva_cantidad.disabled = porEvento;
+    formulario.nueva_cantidad.min = minimo;
+    formulario.nueva_cantidad.value = porEvento ? 1 : Math.max(minimo, Number(formulario.nueva_cantidad.value) || 1);
+    const horas = Number(a.anticipacion_horas) || 0;
+    contenedor.querySelector('#nota-adicional').textContent = [
+      porEvento ? 'Se cobra una vez por evento.' : (minimo > 1 ? `Mínimo ${minimo} ${a.unidad || 'unidades'}.` : ''),
+      horas ? `Se encarga con ${horas} h de anticipación.` : '',
+      a.anulable ? '' : 'Una vez contratado no se puede quitar.'
+    ].filter(Boolean).join(' ');
+  }
+  if (formulario.nuevo_adicional) {
+    formulario.nuevo_adicional.addEventListener('change', ajustarCantidadAdicional);
+    ajustarCantidadAdicional();
+    contenedor.querySelector('[data-agregar-adicional]').addEventListener('click', () => {
+      const a = adicionalElegido();
+      const porEvento = a.modalidad_cobro === 'por_evento';
+      const minimo = Number(a.cantidad_minima) || 1;
+      const cantidad = porEvento ? 1 : Number(formulario.nueva_cantidad.value);
+      if (!porEvento && (!Number.isInteger(cantidad) || cantidad < minimo || cantidad > 1000)) {
+        return avisar(`${a.nombre}: ingresá una cantidad entera${minimo > 1 ? ` de al menos ${minimo}` : ''}.`, 'error');
+      }
+      if (porEvento && elegidos.some(e => e.adicional_id === a.id)) return avisar(`${a.nombre} ya está agregado.`, 'error');
+      elegidos.push({ adicional_id: a.id, nombre: a.nombre, cantidad, subtotal: centavos(Number(a.precio) * cantidad) });
+      pintarAdicionales();
+    });
+  }
+
   // --- Presupuesto en vivo (CU-12) ---
   let consultaPresupuesto = 0;
   async function calcular() {
@@ -228,10 +302,10 @@ export default async function vistaNuevaReserva(contenedor, { parametros }) {
     contenedor.querySelector('#campo-importe').hidden = !paquete?.es_personalizado;
     const personas = Number(formulario.personas_contratadas.value);
     const importe = contenedor.querySelector('#importe');
-    const sena = contenedor.querySelector('#sena');
     if (!paquete || !(personas > 0) || (paquete.es_personalizado && !(Number(formulario.importe_manual.value) > 0))) {
       importe.textContent = '—';
-      sena.textContent = '—';
+      importeBase = null;
+      pintarTotales();
       return;
     }
     const numero = ++consultaPresupuesto;
@@ -239,9 +313,10 @@ export default async function vistaNuevaReserva(contenedor, { parametros }) {
       const datos = await api.get(`/reservas/presupuesto${query({ paquete_id: paquete.id, personas, importe_manual: formulario.importe_manual.value })}`);
       if (numero !== consultaPresupuesto) return;
       importe.textContent = pesos(datos.importe_estimado);
-      sena.textContent = pesos(datos.sena_requerida);
+      importeBase = Number(datos.importe_estimado);
+      pintarTotales();
     } catch (error) {
-      if (numero === consultaPresupuesto) { importe.textContent = '—'; sena.textContent = '—'; }
+      if (numero === consultaPresupuesto) { importe.textContent = '—'; importeBase = null; pintarTotales(); }
     }
   }
   formulario.paquete_id.addEventListener('change', () => {
@@ -301,6 +376,9 @@ export default async function vistaNuevaReserva(contenedor, { parametros }) {
     }
 
     const datos = Object.fromEntries(new FormData(formulario));
+    delete datos.nuevo_adicional;
+    delete datos.nueva_cantidad;
+    datos.adicionales = elegidos.map(e => ({ adicional_id: e.adicional_id, cantidad: e.cantidad }));
     if (solicitud) datos.solicitud_id = solicitud.id;
     try {
       const reserva = await conBoton(formulario.querySelector('[type=submit]'), () => api.post('/reservas', datos));

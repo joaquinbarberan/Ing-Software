@@ -5,6 +5,33 @@ Las entradas más nuevas van arriba.
 
 ---
 
+## 17/12/2026 · Evento sin conexión, adicionales al reservar, pruebas automáticas y prueba diaria del backup
+
+**Módulos del informe:** M1 (CU-02), M3 Gestión de Evento (CU-08, CU-09)
+**Requerimientos relacionados:** RNF04, RNF07, RF08 · RN01, RN04, RN09
+
+### Qué se agregó
+
+- **Evento sin conexión (RNF04):** si se corta internet en el salón, el conteo de asistentes y los consumos se guardan en el celular (`public/js/sistema/cola.js`) y se envían solos cuando vuelve la conexión, o con el botón "Enviar ahora". Lo pendiente se ve marcado "Pendiente de envío" y un aviso arriba dice cuántos cambios faltan enviar. Si el servidor rechaza uno (por ejemplo, el evento ya se cerró), se avisa para cargarlo de nuevo.
+- **Sin duplicados:** cada consumo cargado sin conexión lleva un id propio (columna nueva `consumos.id_cliente`, índice único). Si se reenvía, no se carga dos veces. El historial anota "cargado sin conexión a las HH:MM".
+- **Pantallas guardadas en el celular:** un service worker (`public/sw.js`) guarda el sistema para que abra sin conexión; sin conexión se entra con la última sesión del celular. Nunca guarda datos de la API.
+- **Adicionales en "Nueva reserva":** se pueden elegir al crear la reserva. Suman al importe total y a la seña, con las mismas reglas que desde la ficha (mínimo, por evento y anticipación). Las reglas quedaron en una sola función (`lineaAdicional`).
+- **Corrección:** al convertir una solicitud web, los adicionales que eligió el cliente ahora también suman al importe de la reserva.
+- **Pruebas automáticas:** `npm test` arma una base local de pruebas y corre 17 pruebas (cálculos, permisos, superposición, seña, adicionales, cancelación, consumos sin conexión). `npm run test:unidad` corre sólo las de cálculo, sin base.
+- **Backup probado todos los días:** el workflow ahora restaura cada copia en una base descartable antes de guardarla. Si no se puede restaurar, falla y GitHub avisa.
+
+### Archivos
+
+`public/js/sistema/cola.js` (nuevo), `public/sw.js` (nuevo), `public/js/sistema/app.js`, `public/js/sistema/vistas/componentes-evento.js`, `public/js/sistema/vistas/evento-dia.js`, `public/js/sistema/vistas/nueva-reserva.js`, `public/sistema.html`, `public/css/sistema.css`, `src/controladores/agenda.controller.mjs`, `src/controladores/eventos.controller.mjs`, `src/modelos/eventos.model.mjs`, `src/bd/esquema.mjs`, `test/` (nuevo), `package.json`, `.github/workflows/backup-diario.yml`.
+
+### Cómo probarlo
+
+- Sin conexión: abrir *Evento del día* con un evento en curso, cortar el wifi, cargar el conteo y un consumo, y volver a conectar.
+- Adicionales: en *Nueva reserva* agregar un adicional y ver que el total y la seña lo incluyen.
+- Pruebas: `npm test` (necesita el PostgreSQL local del `.env`).
+
+---
+
 ## 14/12/2026 · Seguridad del acceso: límite de intentos y corte de sesión
 
 **Autor:** Lucas Bossi (con asistencia de IA: Claude)
